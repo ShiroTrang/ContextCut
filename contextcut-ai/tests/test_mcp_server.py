@@ -15,7 +15,7 @@ from mcp import Client
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 from p2_fixture import make_frame_code_video, make_obs_mkv, read_frame_code  # noqa: E402
 
-from contextcut_ai import guide, paths, trackmap, vision
+from contextcut_ai import guide, outline, paths, trackmap, vision
 from contextcut_ai.analysis import asr
 from contextcut_ai.bridge_client import BridgeClient
 from contextcut_ai.mcp_server import build_server
@@ -36,9 +36,9 @@ def text_of(result) -> str:
 
 READ_TOOLS = {"get_editor_state", "get_timeline", "list_recordings", "list_sources", "get_guide", "list_operations",
               "validate_operations", "get_job", "get_transcript", "get_source_frames", "get_contact_sheet",
-              "render_frames", "get_viewer_frame"}
+              "render_frames", "get_viewer_frame", "get_outline"}
 EDIT_TOOLS = {"apply_operations", "undo_batch", "add_markers", "import_media", "set_track_map", "cancel_job", "transcribe",
-              "add_subtitles", "export", "open_project"}
+              "add_subtitles", "export", "open_project", "save_outline"}
 
 
 async def test_lists_tools(mcp):
@@ -226,6 +226,70 @@ def with_companion(bridge, companion: Path, rec_path: Path | None = None) -> Non
         recs = copy.deepcopy(RECORDINGS)
         recs["recordings"][0]["path"] = rec_path.as_posix()
         bridge.responses["list_recordings"] = recs
+
+
+@pytest.fixture
+def outline_draft():
+    return {"version": 1, "title": "Cảnh báo", "game": "content-warning", "segments": [
+        {"id": "s1", "title": "Mở bài", "role": "hook", "style": "normal", "pov": "Nhan",
+         "ranges": [{"recording": "4", "start_f": 60, "end_f": 179, "note": ""}],
+         "reason": "Mở bằng tiếng la", "music": None, "status": "proposed", "user_note": "", "built": None}
+    ]}
+
+
+async def test_outline_tools_round_trip(mcp, bridge, tmp_path, outline_draft):
+    with_companion(bridge, tmp_path)
+    bridge.responses["get_editor_state"]["profile"]["fps"] = {"num": 60000, "den": 1001}
+    result = await mcp.call_tool("get_outline", {})
+    assert json.loads(text_of(result)) == {"outline": None, "hint": "chưa có dàn ý: đề xuất rồi save_outline"}
+
+    result = await mcp.call_tool("save_outline", {"outline": outline_draft})
+    assert not result.is_error
+    saved = json.loads(text_of(result))
+    assert saved["rev"] == 1 and saved["warnings"] == []
+    assert saved["summary"] == {"proposed": 1, "approved": 0, "rejected": 0, "built": 0}
+    assert "chỉ dựng đoạn approved" in saved["reminder"]
+
+    outline_draft["segments"][0].update(status="approved", user_note="Giữ khoảng này")
+    outline.save(tmp_path, outline_draft, base_rev=1, by="app")
+    result = await mcp.call_tool("get_outline", {})
+    read = json.loads(text_of(result))
+    assert read["outline"]["rev"] == 2 and read["summary"]["approved"] == 1
+    row = read["outline"]["segments"][0]
+    assert row["ranges"][0]["tc"] == "00:01–00:02"
+    row.update(status="proposed", user_note="")
+    result = await mcp.call_tool("save_outline", {"outline": read["outline"], "base_rev": 2})
+    assert not result.is_error and json.loads(text_of(result))["warnings"]
+    row = outline.load(tmp_path)["segments"][0]
+    assert row["status"] == "approved" and row["user_note"] == "Giữ khoảng này"
+    assert "tc" not in row["ranges"][0]
+
+
+async def test_outline_conflict_and_broken_file(mcp, bridge, tmp_path, outline_draft):
+    with_companion(bridge, tmp_path)
+    outline.save(tmp_path, outline_draft, base_rev=None, by="app")
+    result = await mcp.call_tool("save_outline", {"outline": outline_draft})
+    assert result.is_error
+    message = text_of(result)
+    error = json.loads(message[message.index("{"):])
+    assert error["error"] == "conflict" and error["current_rev"] == 1
+    assert "get_outline" in error["hint"]
+
+    path = tmp_path / "outline.json"
+    path.write_text("{", encoding="utf-8")
+    for name, arguments in (("get_outline", {}), ("save_outline", {"outline": outline_draft, "base_rev": 1})):
+        result = await mcp.call_tool(name, arguments)
+        assert result.is_error and "JSON không hợp lệ" in text_of(result)
+    assert path.read_text(encoding="utf-8") == "{"
+
+
+async def test_outline_requires_saved_project(mcp, bridge, outline_draft):
+    state = copy.deepcopy(EDITOR_STATE)
+    state["project"]["companion_dir"] = None
+    bridge.responses["get_editor_state"] = state
+    for name, arguments in (("get_outline", {}), ("save_outline", {"outline": outline_draft})):
+        result = await mcp.call_tool(name, arguments)
+        assert result.is_error and "Lưu project trước" in text_of(result)
 
 
 @pytest.fixture(scope="module")

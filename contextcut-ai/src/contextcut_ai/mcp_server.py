@@ -27,7 +27,7 @@ from mcp.server.mcpserver.utilities.types import Image
 from mcp.types import ToolAnnotations
 from pydantic import Field
 
-from . import __version__, captions, exporter, guide, jobs, media, paths, trackmap, transcript, vision
+from . import __version__, captions, exporter, guide, jobs, media, outline as outline_file, paths, trackmap, transcript, vision
 from .analysis import asr
 from .bridge_client import BridgeClient
 from .errors import BridgeError, RpcError, agent_message
@@ -125,9 +125,9 @@ def build_server(bridge: BridgeClient | None = None) -> MCPServer:
         except (BridgeError, RpcError) as e:
             raise ToolError(agent_message(e)) from e
 
-    async def companion() -> Any:
+    async def companion(state: dict[str, Any] | None = None) -> Path:
         try:
-            return paths.companion_dir(await bridge_call("get_editor_state"))
+            return paths.companion_dir(state if state is not None else await bridge_call("get_editor_state"))
         except paths.ProjectNotSaved as e:
             raise ToolError(str(e)) from e
 
@@ -302,6 +302,62 @@ def build_server(bridge: BridgeClient | None = None) -> MCPServer:
         track (id, tag V1/A1, tên, loại, khoá/ẩn/tắt tiếng), số clip/marker/bản ghi, revision. Gọi đầu tiên.
         Chỉ có số lượng: tên và chi tiết bản ghi ở list_recordings, clip và marker ở get_timeline."""
         return await call("get_editor_state")
+
+    @read_tool
+    async def get_outline() -> str:
+        """Đọc dàn ý của project, số đoạn theo trạng thái và mốc mm:ss của từng khoảng. Dùng rev khi lưu lại."""
+        state = await bridge_call("get_editor_state")
+        comp = await companion(state)
+        try:
+            draft = outline_file.load(comp)
+        except outline_file.OutlineError as e:
+            raise ToolError(str(e)) from e
+        if draft is None:
+            return compact({"outline": None, "hint": "chưa có dàn ý: đề xuất rồi save_outline"})
+
+        fps = state["profile"]["fps"]
+
+        def elapsed(frame: int) -> str:
+            minutes, seconds = divmod(frame * fps["den"] // fps["num"], 60)
+            return f"{minutes:02d}:{seconds:02d}"
+
+        for segment in draft["segments"]:
+            for span in segment["ranges"]:
+                span["tc"] = f"{elapsed(span['start_f'])}–{elapsed(span['end_f'])}"
+        return compact({"outline": draft, "summary": outline_file.summary(draft)})
+
+    @tool(ADDITIVE)
+    async def save_outline(
+        outline: Annotated[dict[str, Any], Field(description="Dàn ý version 1, gồm title, game và danh sách segments")],
+        base_rev: Annotated[int | None, Field(description="rev từ get_outline, null khi tạo dàn ý lần đầu")] = None,
+    ) -> str:
+        """Lưu đề xuất dàn ý hoặc cập nhật đoạn đã dựng. Giữ quyết định và ghi chú của Nhan trong dock Dàn ý AI.
+        Dàn ý có version: 1, title, game và segments. Mỗi đoạn có id, title, role (hook/context/body/climax/meanwhile/ending),
+        style (normal/beat_montage/irony_cut/meanwhile/title_card), pov, reason, ranges, music (mã nhạc hoặc null),
+        status (proposed/approved/rejected/built), user_note và built (null hoặc {label, batch_id}).
+        Mỗi khoảng có recording (id trong bin), start_f, end_f và note. Frame nguồn theo fps project, end_f không tính.
+        Nếu dàn ý đã thay đổi, đọc lại bằng get_outline."""
+        comp = await companion()
+        errors = outline_file.validate(outline)
+        if errors:
+            raise ToolError(compact({"error": "Dàn ý không hợp lệ.", "details": errors}))
+        try:
+            current = outline_file.load(comp)
+            if base_rev != (current.get("rev") if current is not None else None):
+                raise outline_file.OutlineConflict(current if current is not None else {})
+            for segment in outline["segments"]:  # tc do get_outline thêm, không lưu; bỏ trước khi so nội dung
+                for span in segment["ranges"]:
+                    span.pop("tc", None)
+            merged, warnings = outline_file.merge_ai_save(current, outline)
+            saved = await asyncio.to_thread(outline_file.save, comp, merged, base_rev, by="ai")
+        except outline_file.OutlineConflict as e:
+            raise ToolError(compact({"error": "conflict", "current_rev": e.current.get("rev"),
+                                     "hint": "Dàn ý đã thay đổi, có thể Nhan vừa sửa trong app. "
+                                             "Đọc lại bằng get_outline trước khi lưu."})) from e
+        except outline_file.OutlineError as e:
+            raise ToolError(str(e)) from e
+        return compact({"rev": saved["rev"], "summary": outline_file.summary(saved), "warnings": warnings,
+                        "reminder": "Nhắc Nhan duyệt trong dock Dàn ý AI (View › Dàn ý AI); chỉ dựng đoạn approved."})
 
     @read_tool
     async def get_timeline(
