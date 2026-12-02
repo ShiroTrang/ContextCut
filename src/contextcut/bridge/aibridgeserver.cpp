@@ -5,12 +5,15 @@
 
 #include "aibridgeserver.h"
 #include "contextcut/app/confirmations.h"
+#include "contextcut/app/outlinedock.h"
 #include "contextcut/app/projectopener.h"
 #include "contextcut/model/editorreader.h"
 #include "contextcut/model/scenereader.h"
 #include "contextcut/ops/batchapplier.h"
+#include "mainwindow.h"
 #include "revisiontracker.h"
 
+#include <KLocalizedString>
 #include <QApplication>
 #include <QCoreApplication>
 #include <QDateTime>
@@ -78,6 +81,11 @@ AiBridgeServer *AiBridgeServer::start(QObject *parent)
 {
     if (s_instance) {
         return s_instance;
+    }
+    if (auto *window = qobject_cast<MainWindow *>(parent)) {
+        // MainWindow đã tạo vùng dock trong hàm dựng. Đăng ký trước init() để menu View và khôi phục bố cục nhận dock.
+        window->addDock(i18n("Dàn ý AI"), QStringLiteral("contextcut_outline"), new OutlineDock(window), KDDockWidgets::Location_OnRight, nullptr,
+                        QSize(900, 380));
     }
     auto *server = new AiBridgeServer(parent);
     if (!server->listen()) {

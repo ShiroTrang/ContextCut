@@ -436,6 +436,15 @@ Xuất file thật do `contextcut-ai` làm (melt trên `get_scene`), **chỉ sau
 - Chỉ nhớ lần mở gần nhất; id khác → `not_found`.
 - Đổi project làm mọi id clip/track/đợt (`batch_id`) của project cũ hết giá trị; `revision` đổi.
 
+### 8.14 Dàn ý: file chung, không qua cầu nối [P3d]
+
+Dàn ý là `<companion_dir>/outline.json` (UTF-8, `version` 1; định dạng ở `docs/plans/P3.md` Task 12): MCP server ghi qua `save_outline` (`updated_by: "ai"`), dock "Dàn ý AI" của app ghi khi Nhan bấm Duyệt/Bỏ/sửa ghi chú (`updated_by: "app"`). Luật chung cho cả hai bên:
+
+- Ghi trong lúc giữ khoá byte 0 của `<companion_dir>/outline.lock` (Windows `LockFileEx` ↔ `msvcrt.locking`; hệ điều hành nhả khi đóng file/chết tiến trình), đọc lại file, so `rev` với `rev` mình đã đọc: khác → không ghi (AI: lỗi `conflict`; app: nạp lại, báo "bấm lại"). Giống → ghi nguyên tử (file tạm cùng thư mục + đổi tên), `rev + 1`, `updated_at` ISO-8601 có múi giờ.
+- File hỏng (JSON/schema sai) thì không bên nào ghi đè; báo lỗi.
+- App theo dõi file bằng `QFileSystemWatcher` (file + thư mục, vì ghi nguyên tử đổi file), nạp lại sau ~150 ms.
+- Quyết định của Nhan thắng: AI không đổi `user_note`, không đưa `approved`/`rejected` về `proposed`, chỉ đặt `built` cho đoạn đã duyệt; AI đổi khoảng/kiểu/vai trò/POV/nhạc của đoạn đã duyệt thì đoạn đó về `proposed` (Nhan duyệt lại).
+
 ## 9. Phiên bản
 
 `protocol` = 1. Thêm method hay thêm trường kết quả không làm tăng số; đổi nghĩa hay bỏ trường thì tăng và client kiểm `protocol` trong `bridge.json`/`auth`.
