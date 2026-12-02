@@ -212,6 +212,7 @@ def scan(path: str | Path, preset: GamePreset, report: Callable[[float], None] |
             for i, spec in enumerate(preset.events) if isinstance(spec.detector, OcrDetector)]
     hits: list[list[Event]] = [[] for _ in preset.events]
     color_starts: dict[int, float] = {}
+    absent_starts: dict[int, float] = {}
     next_ocr = dict.fromkeys((i for i, _, _ in text), 0.0)
     previous_hist = None
     last_cut_stamp = -math.inf
@@ -223,15 +224,21 @@ def scan(path: str | Path, preset: GamePreset, report: Callable[[float], None] |
     def clip_end(value: float) -> float:
         return min(value, duration) if duration > 0 else value
 
-    def add_hit(index: int, start: float, stop: float, confidence: float = 1.0, **detail) -> None:
+    def add_hit(index: int, start: float, stop: float, confidence: float = 1.0,
+                *, peak_s: float | None = None, **detail) -> None:
         spec = preset.events[index]
-        hits[index].append(make_event(spec.kind, start, clip_end(stop), score=spec.score * confidence,
+        hits[index].append(make_event(spec.kind, start, clip_end(stop), peak_s=peak_s, score=spec.score * confidence,
                                       event=spec.id, label=spec.label, **detail))
 
     def finish_color(index: int, detector: ColorDetector, stop: float) -> None:
         start = color_starts.pop(index, None)
         if start is not None and clip_end(stop) - start >= detector.min_duration_s - 1e-9:
             add_hit(index, start, stop)
+
+    def finish_absent(index: int, detector: OcrDetector, stop: float) -> None:
+        start = absent_starts.pop(index, None)
+        if start is not None and clip_end(stop) - start >= detector.min_duration_s - 1e-9:
+            add_hit(index, start, stop, peak_s=start, absent=True)
 
     with closing(iter_frames(path, fps, width)) as frames:
         for stamp, frame in frames:
@@ -267,20 +274,28 @@ def scan(path: str | Path, preset: GamePreset, report: Callable[[float], None] |
                     continue
                 next_ocr[index] = stamp + detector.every_s
                 crop = _crop(detector.rect, frame)
-                if not crop.size or not keywords:
-                    continue
-                if ocr is None:
-                    ocr = rapid_ocr()
-                rect = tuple(detector.rect)
-                if rect not in read_rects:
-                    read_rects[rect] = ocr(crop)
-                match = _ocr_match(read_rects[rect], keywords, detector.fuzzy)
-                if match is not None:
+                match = None
+                if crop.size and keywords:
+                    if ocr is None:
+                        ocr = rapid_ocr()
+                    rect = tuple(detector.rect)
+                    if rect not in read_rects:
+                        read_rects[rect] = ocr(crop)
+                    match = _ocr_match(read_rects[rect], keywords, detector.fuzzy)
+                if detector.absent:
+                    if match is None:
+                        absent_starts.setdefault(index, stamp)
+                    else:
+                        finish_absent(index, detector, stamp)
+                elif match is not None:
                     matched_text, confidence = match
                     add_hit(index, stamp, max(end, next_ocr[index]), confidence, text=matched_text)
 
     for index, detector in color:
         finish_color(index, detector, end)
+    for index, detector, _ in text:
+        if detector.absent:
+            finish_absent(index, detector, end)
 
     witnesses: dict[str, list[Event]] = defaultdict(list)
     for hit in template_hits or []:

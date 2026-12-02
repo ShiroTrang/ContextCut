@@ -4,9 +4,11 @@
 
 from __future__ import annotations
 
+import gc
 import hashlib
 import json
 import time
+import traceback
 from collections import Counter, defaultdict
 from collections.abc import Callable
 from pathlib import Path
@@ -58,22 +60,36 @@ def _tags(path: str, tracks: list[Track], allow_download: bool, progress: StageP
         return [], []
     if not allow_download and not audio_tags.model_available(False):
         return [], [{"detector": "tags", "reason": str(audio_tags.ModelMissing())}]
-    try:
-        tagger = audio_tags.Tagger(allow_download=allow_download)
-    except audio_tags.ModelMissing as exc:
-        if allow_download:
-            raise
-        return [], [{"detector": "tags", "reason": str(exc)}]
 
-    events = []
-    for i, (index, role) in enumerate(tracks):
-        fraction = i / len(tracks)
-        progress(fraction)
-        samples = audio_events.read_audio(path, index, SAMPLE_RATE, heartbeat=lambda: progress(fraction))
-        events.extend(audio_tags.tag_events(samples, role, tagger, batch=TAG_BATCH,
-                                           report=lambda p: progress((i + p) / len(tracks))))
-        del samples
-    return events, []
+    import torch
+
+    tagger = None
+    try:
+        try:
+            tagger = audio_tags.Tagger(allow_download=allow_download)
+        except audio_tags.ModelMissing as exc:
+            if allow_download:
+                raise
+            return [], [{"detector": "tags", "reason": str(exc)}]
+
+        events = []
+        for i, (index, role) in enumerate(tracks):
+            fraction = i / len(tracks)
+            progress(fraction)
+            samples = audio_events.read_audio(path, index, SAMPLE_RATE, heartbeat=lambda: progress(fraction))
+            events.extend(audio_tags.tag_events(samples, role, tagger, batch=TAG_BATCH,
+                                               report=lambda p: progress((i + p) / len(tracks))))
+            del samples
+        return events, []
+    except BaseException as exc:
+        # Biến cục bộ trong traceback có thể giữ tagger và tensor trên GPU.
+        traceback.clear_frames(exc.__traceback__)
+        raise
+    finally:
+        del tagger
+        gc.collect()
+        if torch.cuda.is_available():
+            torch.cuda.empty_cache()
 
 
 def _templates(path: str, tracks: list[Track], specs: list[tuple[game_presets.EventSpec, Path]],

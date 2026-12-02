@@ -12,10 +12,14 @@ def test_bundled_presets(tmp_path, monkeypatch):
     monkeypatch.setenv("CONTEXTCUT_PRESETS_DIR", str(tmp_path))
     assert [preset.id for preset in list_presets()] == ["content-warning", "minecraft-create", "too-deep-too-quit"]
     preset = load_preset("CW")
-    assert preset.name == "Content Warning"
+    assert (preset.name, preset.version) == ("Content Warning", 3)
     assert (preset.scan.fps, preset.scan.width) == (2, 640)
-    assert isinstance(preset.events[0].detector, OcrDetector)
-    assert preset.events[0].detector.keywords == ["YOU DIED", "DEAD"]
+    hud, = [event for event in preset.events if event.id == "hud-gone"]
+    assert (hud.kind, hud.score, hud.min_gap_s) == ("death", 0.8, 30)
+    assert isinstance(hud.detector, OcrDetector)
+    assert hud.detector.keywords == ["INVENTORY"]
+    assert hud.detector.absent is True
+    assert (hud.detector.every_s, hud.detector.min_duration_s) == (2, 60)
     assert preset_dir(preset) == paths.REPO / "contextcut-ai" / "presets" / "games"
     minecraft = load_preset("Minecraft")
     assert (minecraft.id, minecraft.version, minecraft.scan.scene_cut_min) == ("minecraft-create", 2, 0.6)
@@ -45,6 +49,7 @@ def test_user_override(tmp_path, monkeypatch):
     ("rect", [0.8, 0, 0.5, 0.5], "events.0.detector.ocr.rect"),
     ("kind", "other", "events.0.kind"),
     ("keywords", None, "events.0.detector.ocr.keywords"),
+    ("min_duration_s", -1, "events.0.detector.ocr.min_duration_s"),
     ("unknown", 42, "events.0.detector.ocr.unknown"),
 ])
 def test_invalid_preset(tmp_path, monkeypatch, field, value, loc):

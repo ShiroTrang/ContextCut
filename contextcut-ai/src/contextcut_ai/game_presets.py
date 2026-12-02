@@ -46,6 +46,8 @@ class OcrDetector(_PresetModel):
     keywords: list[str]
     fuzzy: Unit = 0.8
     every_s: float = Field(default=1.0, gt=0)
+    absent: bool = False
+    min_duration_s: float = Field(default=0.0, ge=0)
 
 
 class ColorDetector(_PresetModel):

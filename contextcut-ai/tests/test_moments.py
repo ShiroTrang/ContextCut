@@ -1,6 +1,8 @@
 # SPDX-FileCopyrightText: 2026 ContextCut contributors
 # SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-KDE-Accepted-GPL
+import sys
 from types import SimpleNamespace
+from weakref import ref
 
 import pytest
 
@@ -67,6 +69,7 @@ def detectors(tmp_path, monkeypatch):
     monkeypatch.setattr(audio_tags, "model_available", lambda allow_download: True)
     monkeypatch.setattr(audio_tags, "Tagger", tagger)
     monkeypatch.setattr(audio_tags, "tag_events", tags)
+    monkeypatch.setitem(sys.modules, "torch", SimpleNamespace(cuda=SimpleNamespace(is_available=lambda: False)))
     monkeypatch.setattr(audio_match, "load_template", lambda path, sr: "mẫu")
     monkeypatch.setattr(audio_match, "template_events", match)
     monkeypatch.setattr(video_scan, "scan", video)
@@ -220,6 +223,46 @@ def test_single_mix_and_missing_model(detectors, monkeypatch):
     updated = run(params)
     assert updated["stages_run"] == ["tags"] and updated["skipped"] == [template]
     assert calls[-2:] == [("read", 1), ("tags", "mix")]
+
+
+@pytest.mark.parametrize(("cuda_available", "fail"), [(True, False), (True, True), (False, False)])
+def test_tags_releases_tagger_and_cuda_cache(detectors, monkeypatch, cuda_available, fail):
+    params, _, _ = detectors
+    calls = []
+    tagger_ref = None
+    expected = make_event("laugh", 9, 10, role="mic")
+
+    class Tagger:
+        def __init__(self, allow_download):
+            nonlocal tagger_ref
+            tagger_ref = ref(self)
+
+    def tags(samples, role, tagger, **kwargs):
+        assert tagger_ref() is tagger
+        calls.append("tags")
+        if fail:
+            raise RuntimeError("Lỗi dò tiếng cười")
+        return [expected]
+
+    def collect():
+        assert tagger_ref() is None
+        calls.append("gc.collect")
+
+    cuda = SimpleNamespace(is_available=lambda: cuda_available,
+                           empty_cache=lambda: calls.append("cuda.empty_cache"))
+    monkeypatch.setitem(sys.modules, "torch", SimpleNamespace(cuda=cuda))
+    monkeypatch.setattr(moments_job, "gc", SimpleNamespace(collect=collect))
+    monkeypatch.setattr(audio_tags, "Tagger", Tagger)
+    monkeypatch.setattr(audio_tags, "tag_events", tags)
+
+    args = (params["path"], [(2, "mic")], False, lambda fraction: None)
+    if fail:
+        with pytest.raises(RuntimeError, match="Lỗi dò tiếng cười"):
+            moments_job._tags(*args)
+    else:
+        assert moments_job._tags(*args) == ([expected], [])
+
+    assert calls == ["tags", "gc.collect"] + (["cuda.empty_cache"] if cuda_available else [])
 
 
 def test_query_overlap_score_kind_and_limit():

@@ -55,7 +55,8 @@ def test_video_scan_cut_color_ocr_and_unicode(ffmpeg, tmp_path):
              "detector": {"type": "color", "rect": [0, 0, 1, 1], "hue": [340, 20],
                           "hue_fraction_min": 0.35, "min_duration_s": 1}},
             {"id": "text", "kind": "death", "label": "Chữ",
-             "detector": {"type": "ocr", "rect": [0.2, 0.2, 0.6, 0.6], "keywords": ["YOU DIED"]}},
+             "detector": {"type": "ocr", "rect": [0.2, 0.2, 0.6, 0.6], "keywords": ["YOU DIED"],
+                          "min_duration_s": 60}},
         ],
     })
 
@@ -81,6 +82,38 @@ def test_video_scan_cut_color_ocr_and_unicode(ffmpeg, tmp_path):
     with closing(video_scan.iter_frames(path, 2, 638, hwaccel=None)) as frames:
         stamp, frame = next(frames)
         assert stamp == 0 and frame.shape == (358, 638, 3) and frame.dtype == np.uint8
+
+
+@pytest.mark.parametrize(("resume_s", "rect", "expected"), [
+    (80, [0, 0, 1, 1], [(10, 80)]),
+    (30, [0, 0, 1, 1], []),
+    (90, [0, 0, 1, 1], [(10, 83)]),
+    (80, [0, 0, 0, 1], [(0, 83)]),
+])
+def test_video_scan_absent_ocr(ffmpeg, tmp_path, resume_s, rect, expected):
+    path = tmp_path / "hud.mkv"
+    filters = ("color=c=black:s=64x48:r=2:d=83,"
+               f"drawbox=c=white:t=fill:enable='lt(t,10)+gte(t,{resume_s})'")
+    subprocess.run([ffmpeg, "-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i", filters,
+                    "-c:v", "ffv1", str(path)], check=True, capture_output=True)
+    preset = GamePreset.model_validate({
+        "id": "test", "name": "Bản thử", "scan": {"width": 64},
+        "events": [
+            {"id": "hud", "kind": "death", "label": "Mất HUD", "score": 0.8,
+             "detector": {"type": "ocr", "rect": rect, "keywords": ["INVENTORY"], "every_s": 2,
+                          "absent": True, "min_duration_s": 60}},
+        ],
+    })
+
+    def fake_ocr(crop):
+        assert crop.size
+        return [("2 Inventory", 0.5)] if crop.mean() > 240 else [("Chữ khác", 0.99)]
+
+    events = video_scan.scan(path, preset, ocr=fake_ocr)
+    assert [event for event in events if event["kind"] == "death"] == [
+        make_event("death", start, end, peak_s=start, score=0.8, event="hud", label="Mất HUD", absent=True)
+        for start, end in expected
+    ]
 
 
 def test_auto_falls_back_only_before_first_frame_and_closes(monkeypatch):
