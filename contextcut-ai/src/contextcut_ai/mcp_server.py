@@ -27,7 +27,7 @@ from mcp.server.mcpserver.utilities.types import Image
 from mcp.types import ToolAnnotations
 from pydantic import Field, ValidationError
 
-from . import __version__, assets, captions, exporter, game_presets, guide, jobs, media, moments, montage
+from . import __version__, assets, captions, cutcheck, exporter, game_presets, guide, jobs, media, moments, montage
 from . import outline as outline_file
 from . import paths, trackmap, transcript, vision
 from .analysis import asr, beats
@@ -45,7 +45,8 @@ OPS_SUMMARY = (
     "Op (frame nguyên, khoảng nửa mở, mọi op nhận reason): "
     "cut_range{start_f,end_f} cắt bỏ khoảng trên mọi track không khoá và kéo phần sau lên; "
     "split{clip_id,at_f}; trim{clip_id,start_f?,end_f?} mép mới trên timeline; move{clip_id,at_f,track?}; "
-    "insert_clip{source,in_f,out_f,track,at_f,audio_track?,audio_stream?,audio?,gain_db?} vào chỗ trống; "
+    "insert_clip{source,in_f,out_f,track,at_f,audio_track?,audio_stream?,audio?,gain_db?,allow_cut?} vào chỗ trống "
+    "(allow_cut là lý do chấp nhận lỗi điểm cắt); "
     "add_music{source,at_f,in_f?,out_f?,track?,gain_db?}; "
     "title_card{text,start_f,end_f,track?,style=black|dim} thẻ chữ toàn màn hình; "
     "caption{text,start_f,end_f,speaker?,track?,style=bottom|top|pop}; "
@@ -191,7 +192,7 @@ def build_server(bridge: BridgeClient | None = None) -> MCPServer:
             return roles.get(seg["track"]) == name or (seg["speaker"] or "").lower() == name
         return match
 
-    async def enrich_ops(ops: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    async def enrich_captions(ops: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
         """Op `caption` có `speaker`: điền màu/in hoa/nhãn theo người nói (speakers.json) và bắt mép về đầu/cuối từ
         của transcript (`snap`, mặc định bật; trường này không gửi sang app)."""
         if not any(op.get("type") == "caption" for op in ops):
@@ -231,6 +232,33 @@ def build_server(bridge: BridgeClient | None = None) -> MCPServer:
             out += page["sources"]
             if not (cursor := page.get("next_cursor")):
                 return out
+
+    async def check_cuts(ops: list[dict], state: dict, sources: list[dict], *, montage: bool = False) -> dict:
+        recordings = {src["id"]: src["path"] for src in sources if src.get("recording") and src.get("path")}
+        try:
+            comp = paths.companion_dir(state)
+        except paths.ProjectNotSaved:
+            comp = None
+        rate = state["profile"]["fps"]
+        return await asyncio.to_thread(cutcheck.check, ops, recordings, comp, rate["num"] / rate["den"], montage=montage)
+
+    async def enrich_ops(ops: list[dict[str, Any]]) -> tuple[list[dict], list[dict], dict]:
+        enriched, snapped = await enrich_captions(ops)
+        cuts = {"errors": [], "warnings": []}
+        if any(op.get("type") == "insert_clip" for op in enriched):
+            state = await bridge_call("get_editor_state")
+            cuts = await check_cuts(enriched, state, await all_sources())
+        sent = [{key: value for key, value in op.items() if key != "allow_cut"} for op in enriched]
+        return sent, snapped, cuts
+
+    def merge_validation(result: dict, cuts: dict) -> dict:
+        return result | {"ok": result["ok"] and not cuts["errors"],
+                         "errors": result["errors"] + cuts["errors"],
+                         "warnings": result["warnings"] + cuts["warnings"]}
+
+    def require_valid_cuts(cuts: dict) -> None:
+        if cuts["errors"]:
+            raise ToolError(compact({"error": "Điểm cắt không hợp lệ.", **cuts}))
 
     async def source_paths() -> list[str]:
         return [src["path"] for src in await all_sources() if src.get("path")]
@@ -565,6 +593,7 @@ def build_server(bridge: BridgeClient | None = None) -> MCPServer:
         music_span = plan["music"]
         will_import = music_src is None and music_span is not None
         music_duration = bin_duration(music_src) if music_src else round(Fraction(str(cached["duration_s"])) * fps)
+        cut_validation = await check_cuts(ops, state, sources, montage=True)
         if preview:
             if music_span is None:
                 validation = {"ok": False, "errors": [{"message": "Không xếp được shot nào."}], "warnings": []}
@@ -577,12 +606,13 @@ def build_server(bridge: BridgeClient | None = None) -> MCPServer:
                         validation["ok"] = False
                         validation["errors"].append({"op_index": len(ops) - 1, "field": "out_f",
                                                       "message": "Khoảng nhạc vượt thời lượng của file."})
-            return compact({"plan": plan, "validation": validation, "will_import": will_import,
+            return compact({"plan": plan, "validation": merge_validation(validation, cut_validation), "will_import": will_import,
                             "revision": state["revision"]})
         if music_span is None:
             raise ToolError("Không xếp được shot nào. " + " ".join(plan["warnings"]))
         if music_span["out_f"] > music_duration:
             raise ToolError("Khoảng nhạc vượt thời lượng nguồn. Giảm số shot, số ô phách hoặc music_extra_f.")
+        require_valid_cuts(cut_validation)
 
         imported = None
         if will_import:
@@ -594,6 +624,8 @@ def build_server(bridge: BridgeClient | None = None) -> MCPServer:
             base_revision = imported["revision"]
             ops[-1]["source"] = imported["source"]["id"]
 
+        shot_count = len(plan["shots"])
+        undo_label = label or f"AI: montage theo phách ({shot_count} shot)"
         try:
             if imported:
                 current = await bridge_call("get_editor_state")
@@ -603,17 +635,16 @@ def build_server(bridge: BridgeClient | None = None) -> MCPServer:
                     raise ToolError("Project hoặc timeline đã đổi trong lúc nhập nhạc. Đọc lại và xem trước montage.")
                 if music_span["out_f"] > bin_duration(imported["source"]):
                     raise ToolError("Khoảng nhạc vượt thời lượng nguồn vừa nhập.")
-            shot_count = len(plan["shots"])
             batch = await bridge_call("apply_operations", {
                 "ops": ops, "base_revision": base_revision,
-                "label": label or f"AI: montage theo phách ({shot_count} shot)",
+                "label": undo_label,
             }, resend=False)
         except ToolError as exc:
             if imported:
                 raise ToolError(f"{exc} Nhạc đã được nhập riêng (batch_id {imported['batch_id']}).") from exc
             raise
 
-        warnings = plan["warnings"] + batch["warnings"]
+        warnings = plan["warnings"] + batch["warnings"] + cut_validation["warnings"]
         cut_error = None
         cuts = plan["cuts_f"]
         try:
@@ -633,7 +664,8 @@ def build_server(bridge: BridgeClient | None = None) -> MCPServer:
                 warnings.append("Không tìm thấy đủ các clip montage vừa tạo để đo sai số cú cắt.")
         except ToolError as exc:
             warnings.append(f"Đã áp dụng montage. Không đọc được timeline để đo sai số: {exc}")
-        return compact({"batch_id": batch["batch_id"], "revision": batch["revision"], "max_cut_error_f": cut_error,
+        return compact({"batch_id": batch["batch_id"], "revision": batch["revision"], "label": batch.get("label", undo_label),
+                        "max_cut_error_f": cut_error,
                         "shots": plan["shots"], "warnings": warnings, "imported": imported,
                         "hint": "Ctrl+Z một lần hoàn tác cả montage"})
 
@@ -644,11 +676,12 @@ def build_server(bridge: BridgeClient | None = None) -> MCPServer:
 
     @tool(READ_ONLY, OPS_SUMMARY)
     async def validate_operations(ops: OpList) -> str:
-        """Kiểm một đợt op với timeline hiện tại, không đổi gì: ok, errors (op_index, field, message), warnings.
+        """Kiểm một đợt op với timeline hiện tại, không đổi gì: ok, errors, warnings.
+        Lỗi điểm cắt bản ghi có op_index, field, code, message và suggest_f nếu tìm được mép gợi ý.
         Op đứng sau một op làm đổi timeline chỉ được kiểm gần đúng (apply kiểm lại đúng lúc)."""
-        ops, snapped = await enrich_ops(ops)
+        ops, snapped, cuts = await enrich_ops(ops)
         result = await bridge_call("validate_operations", {"ops": ops})
-        return compact(result | ({"snapped": snapped} if snapped else {}))
+        return compact(merge_validation(result, cuts) | ({"snapped": snapped} if snapped else {}))
 
     @tool(DESTRUCTIVE, OPS_SUMMARY)
     async def apply_operations(
@@ -662,13 +695,15 @@ def build_server(bridge: BridgeClient | None = None) -> MCPServer:
         ngang (revision khác base_revision) thì bị từ chối, không đổi gì. Op nào lỗi thì cả đợt tự hoàn tác.
         Trả batch_id (cho undo_batch), revision mới, created (id clip mới theo op), warnings. Op caption có speaker được
         tự điền style theo người nói và bắt mép về đầu/cuối từ trong transcript (snapped cho biết đã dời gì)."""
-        ops, snapped = await enrich_ops(ops)
+        ops, snapped, cuts = await enrich_ops(ops)
+        require_valid_cuts(cuts)
         try:
             result = await bridge.call("apply_operations",
                                        present(ops=ops, base_revision=base_revision, label=label, reason=reason), resend=False)
         except (BridgeError, RpcError) as e:
             raise ToolError(agent_message(e)) from e
-        return compact(result | ({"snapped": snapped} if snapped else {}))
+        return compact(result | {"warnings": result["warnings"] + cuts["warnings"]}
+                       | ({"snapped": snapped} if snapped else {}))
 
     @tool(ADDITIVE)
     async def add_markers(

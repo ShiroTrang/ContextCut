@@ -1,29 +1,12 @@
 ---
 title: Cú cắt mỉa (irony cut)
-summary: Câu thoại tự tin, cắt gọn sang cảnh phản bác câu đó, nhạc vào đúng điểm cắt.
+summary: Giữ trọn câu tự tin rồi cắt thẳng sang cảnh chứng minh điều ngược lại.
 order: 20
 ---
 # Cú cắt mỉa
 
-Trạng thái: khung (guide v0). Đã có transcript (P2a) để chọn câu tự tin và cắt đúng cuối câu; `find_moments` và `beat_montage` (P3) chưa có, nên đoạn montage chết dựng tay bằng `insert_clip` theo mốc người dùng chỉ.
+Ai đó nói “không sao đâu” hoặc “an toàn mà”, rồi lập tức la, bị hù hoặc chết.
 
-## Khi dùng
-
-Ai đó nói một câu tự tin ("modpack này chưa gì thấy ok rồi đó") và ngay sau đó thực tế phản bác: chết liên tục, thất bại, bị troll.
-
-## Các bước (ví dụ của Nhan)
-
-1. Thẻ chữ dẫn chuyện, ví dụ nhạc Can Can và chữ "Chúng tôi đã thử chơi modded SMP này:".
-2. Câu thoại tự tin, lấy **nguyên câu**, không cắt giữa từ, để người nói nói hết.
-3. Cắt gọn sang montage phản bác, ví dụ chuỗi cảnh chết khớp theo nhạc (`patterns/beat-montage`).
-4. Nhạc vào đúng điểm cắt.
-
-## Lưu ý
-
-- Câu tự tin phải là lời thật (đã nghe trong transcript), không bịa, không ghép.
-- Cảnh phản bác phải thật sự phản bác câu đó. Ghi lý do vào đợt sửa.
-- Mỗi video dùng vài lần là đủ; dùng nhiều thì mất tác dụng.
-
-## Tool cần
-
-`get_transcript` (P2a), `find_moments`, `detect_beats`, `beat_montage` (P3), `title_card`, `insert_clip`, `add_music` (P1c).
+1. Tìm cảnh trái ngược bằng `find_moments(kinds=["scream","death"])`, đọc `said` để tìm câu dẫn. Dùng `get_transcript(on="source", words=true)` theo khoảng để lấy đúng **nguyên câu**. Có thể thêm op `caption` cho câu đó.
+2. Cắt thẳng ở cuối câu, sang clip bắt đầu ngay trước khoảnh khắc chính. Giữ trọn tiếng la hoặc pha chết. MCP kiểm và chặn `insert_clip` cắt giữa từ.
+3. Hai clip gameplay là đủ cho cú cắt. Ghi lý do chọn cặp cảnh vào đợt sửa. Có thể vào montage ngay sau câu dẫn (xem `patterns/beat-montage`).

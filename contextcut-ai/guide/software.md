@@ -1,6 +1,6 @@
 ---
 title: Cách dùng phần mềm
-summary: Frame, khoảng nửa mở, fps, id, track và tag, bản ghi, track_map và nguồn, revision/base_revision, sửa timeline theo đợt (op, undo, xung đột, phụ đề), lời thoại (transcript, job), xem hình (4 tool ảnh, client nào hiện ảnh), zoom, xuất file (xác nhận trong app, NVENC/x264, ffprobe), mở project, phân trang, lỗi, tool có bây giờ và ở giai đoạn sau.
+summary: Đơn vị, ID, track, revision, op sửa timeline, lỗi và danh sách tool hiện có.
 order: 3
 ---
 # ContextCut qua MCP
@@ -58,7 +58,7 @@ ContextCut là Kdenlive 26.08.2 sửa nhẹ, thêm cầu nối cho AI. Timeline 
 | `split` | `clip_id`, `at_f` | Cắt clip (cả clip cặp `linked`) làm đôi; `created` = nửa sau |
 | `trim` | `clip_id`, `start_f?`, `end_f?` | Đặt mép mới trên timeline; điểm vào nguồn dời theo mép trái |
 | `move` | `clip_id`, `at_f`, `track?` | Dời clip (cả clip cặp) tới `at_f`; chỗ đích phải trống |
-| `insert_clip` | `source`, `in_f`, `out_f`, `track`, `at_f`, `audio_track?`, `audio_stream?`, `audio?` | Đặt khoảng nguồn `[in_f, out_f)` vào chỗ trống. Track video: hình lên `track`, tiếng xuống `audio_track` (mặc định track audio đối xứng), stream `audio_stream` (chỉ số như `list_recordings`, mặc định stream mặc định); track audio: chỉ tiếng |
+| `insert_clip` | `source`, `in_f`, `out_f`, `track`, `at_f`, `audio_track?`, `audio_stream?`, `audio?`, `gain_db?`, `allow_cut?` | Đặt khoảng nguồn `[in_f, out_f)` vào chỗ trống. Track video nhận hình, tiếng vào `audio_track` (mặc định là track đối xứng). Track audio chỉ nhận tiếng. `allow_cut` ghi lý do chấp nhận điểm cắt (xem `editing-rules`) |
 | `add_music` | `source`, `at_f`, `in_f?`, `out_f?`, `track?`, `gain_db?` | Phần tiếng của nguồn lên track `Nhạc`/`Music` (hoặc `track`), `gain_db` -60…20 |
 | `title_card` | `text`, `start_f`, `end_f`, `track?`, `style?` | Thẻ chữ toàn màn hình (`black` nền đen, `dim` nền mờ), vd. "Trong lúc đó:" |
 | `caption` | `text`, `start_f`, `end_f`, `speaker?`, `track?`, `style?`, `color?`, `uppercase?`, `label?` | Câu đắt chữ viền đen (`bottom`, `top`) hoặc vàng to (`pop`); `color` `#RRGGBB`, `uppercase` in hoa, `label` thêm "<speaker>: ". Có `speaker` mà bỏ trống ba trường kia thì MCP server điền theo người nói (`speakers.json`) và bắt mép về đầu/cuối từ (`snap: false` để tắt) |
@@ -184,11 +184,7 @@ Client không hiện ảnh thì mở file theo đường dẫn trong phần ch�
 | `get_viewer_frame` | Khung người dùng đang xem trong monitor | **bây giờ** |
 | `export` | Xuất MP4 (YouTube 1080p60 hoặc theo project) sau khi người dùng bấm Xuất trong app; kiểm ffprobe | **bây giờ** |
 | `open_project` | Mở project `.kdenlive` khác (app hỏi lưu project đang sửa) | **bây giờ** |
-| `get_context` | Lời thoại + sự kiện gộp theo thời gian | P3 |
 | `get_outline`, `save_outline` | Dàn ý chung với dock "Dàn ý AI": Nhan duyệt từng đoạn; gửi lại `rev` vừa đọc | **bây giờ** |
 | `list_assets` | Thư viện nhạc/SFX/meme của máy (id, giấy phép, tag) | **bây giờ** |
 | `detect_beats` | Dò phách (job nền, cache theo file nhạc) | **bây giờ** |
 | `beat_montage` | Xếp khoảnh khắc lên phách, cắt đúng phách ±1 frame; `preview` trước, áp dụng một bước undo | **bây giờ** |
-| `register_pov`, `sync_pov`, `pov_placeholder`, `pov_switch` | Nhiều POV | P4 |
-
-Tool chưa có thì không gọi được. Người dùng cần thì nói rõ là chưa có, rồi đề xuất cách tạm (người dùng làm tay theo mốc frame).

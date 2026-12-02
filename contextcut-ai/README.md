@@ -4,7 +4,7 @@ Tiến trình riêng, nói chuyện với app ContextCut đang mở qua WebSocke
 
 Project uv, Python 3.11, `mcp==2.3.0`. Tài liệu thiết kế: `docs/specs/2026-10-21-contextcut-design.md` §9–10; kế hoạch: `docs/plans/P1.md`.
 
-## Có gì (P1b, P1c, P2a, P2b, P2c)
+## Có gì (P1–P3)
 
 | Đường dẫn | Việc |
 | --- | --- |
@@ -18,6 +18,10 @@ Project uv, Python 3.11, `mcp==2.3.0`. Tài liệu thiết kế: `docs/specs/202
 | `src/contextcut_ai/jobs.py`, `analysis/worker.py` | Job nền: file JSON trong `%LOCALAPPDATA%\contextcut\jobs`, worker tách rời, khoá GPU toàn máy (`gpu.lock`) (P2a) |
 | `src/contextcut_ai/analysis/` | Phiên âm (chỉ trong worker, cần extra): backend ASR (`asr.py`), VAD + chunk (`vad.py`), tinh chỉnh ranh giới (`refine.py`), pipeline `transcribe.py`, đo VRAM (`gpu.py`) |
 | `src/contextcut_ai/{transcript,captions}.py` | Đọc transcript, đổi sang frame timeline/nguồn; ghép dòng phụ đề, style câu đắt theo người nói |
+| `src/contextcut_ai/{moments,game_presets}.py`, `analysis/moments_job.py` | `analyze_moments` và `find_moments` dò khoảnh khắc nền, đọc kết quả và lời thoại quanh mốc. Preset trong `presets/games/` |
+| `src/contextcut_ai/{assets,montage}.py`, `analysis/beats.py` | `list_assets`, `detect_beats`, `beat_montage` chọn nhạc, dò phách, xem trước và dựng montage trong một bước undo |
+| `src/contextcut_ai/outline.py` | `get_outline`, `save_outline` lưu dàn ý có `rev`, dùng chung với dock Dàn ý AI để Nhan duyệt |
+| `src/contextcut_ai/cutcheck.py` | Kiểm mép chèn bản ghi trong `validate_operations`, `apply_operations` và `beat_montage` |
 | `guide/` | Hướng dẫn cho agent, **nguồn duy nhất** (tiếng Việt, front matter `title`/`summary`/`order`) |
 | `skills/contextcut-editor/SKILL.md`, `skills/AGENTS-snippet.md` | Sinh từ `guide/` (đừng sửa tay) |
 | `scripts/gen_agent_docs.py` | Sinh lại hai file trên (`--check` để kiểm) |
@@ -30,13 +34,14 @@ Project uv, Python 3.11, `mcp==2.3.0`. Tài liệu thiết kế: `docs/specs/202
 | `tools/asr_eval.py`, `tools/make_calibration.py` | Đo WER/lệch thời gian so với mốc gõ tay (Lyric Calibrator); chuẩn bị đoạn để gõ mốc (`docs/measurements/P2a-asr.md`) |
 | `tests/` | pytest: cầu nối giả (`fake_bridge.py`) + test sống `-m live` (tự bỏ qua khi app không chạy); `test_live_ops.py` chỉ chạy khi project đang mở tên `p1-gate` vì nó sửa timeline (rồi hoàn tác) |
 
-## Thư viện phân tích (P2a)
+## Thư viện phân tích
 
-Không bắt buộc cho tool đọc/sửa; cần cho `transcribe`. Model chỉ đọc từ cache, thiếu thì tool báo dung lượng và chờ người dùng đồng ý.
+Các extra cung cấp thư viện cho `transcribe`, `analyze_moments` và `detect_beats`. `moments` có librosa, RapidOCR, Transformers và PyTorch CUDA. Hỏi người dùng trước khi tải model phiên âm hoặc AudioSet (~350 MB). Sau khi đồng ý, gọi lại `transcribe` hoặc `analyze_moments` với `allow_download=true`.
 
 ```powershell
 uv sync --directory contextcut-ai --extra analysis                    # faster-whisper + cuBLAS/cuDNN (~1,5 GB)
 uv sync --directory contextcut-ai --extra analysis --extra parakeet   # + NeMo/PyTorch CUDA cho parakeet-ctc-vi (~4,4 GB)
+uv sync --directory contextcut-ai --extra analysis --extra parakeet --extra moments  # + dò khoảnh khắc và phách (P3)
 ```
 
 `uv sync` cài lại project, nên **đóng mọi AI client** đang chạy server này trước (Windows khoá `contextcut-ai.exe`); không đóng được thì `--no-install-project --inexact`. Giữ đúng các `--extra` đang dùng: `uv sync` thiếu extra nào thì gỡ thư viện của extra đó.

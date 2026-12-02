@@ -7,13 +7,13 @@ description: Dựng video gaming trong ContextCut (fork Kdenlive) qua MCP server
 
 # ContextCut editor
 
-ContextCut là app dựng video gaming (fork Kdenlive) của Nhan, dùng chung với vài người bạn. MCP server `contextcut` đọc và sửa timeline đang mở trong app; người dùng duyệt và chỉnh tay như với một người dựng phụ. Trả lời bằng tiếng Việt.
+ContextCut là app dựng video gaming của Nhan. Dùng MCP server `contextcut` để đọc và sửa timeline đang mở. Trả lời bằng tiếng Việt.
 
 - Gọi `get_editor_state` trước mọi việc. Thời gian là **frame nguyên** theo fps của project; mọi khoảng là nửa mở `[start_f, end_f)`.
 - Sửa: đọc `revision` → `validate_operations` → `apply_operations(ops, base_revision, label "AI: …")`. Một đợt là một bước undo (Ctrl+Z hoàn tác cả đợt); sửa chen ngang → `conflict`: đọc lại rồi gửi lại. Op: `list_operations`; id nguồn: `list_sources`.
-- Chỉ dựng phần người dùng đã duyệt; xong thì báo nhãn đợt, nhắc Ctrl+Z.
-- Nghe: `transcribe(recording)` (job nền, `get_job`) rồi `get_transcript` theo khoảng. Phụ đề: `add_subtitles` hoặc op `caption` có `speaker` (câu đắt).
-- Xem (≤ 12 ảnh/lần, đọc chữ trước): `get_contact_sheet`/`get_source_frames` (bản ghi gốc), `render_frames` (timeline đã dựng, tự kiểm), `get_viewer_frame` (khung đang xem).
+- `transcribe` + `analyze_moments` → `get_job` → `find_moments`. Xem hình quanh ứng viên, đọc `get_outline` rồi đề xuất bằng `save_outline`. Nhan duyệt trong dock Dàn ý AI. Chỉ dựng đoạn `approved`, mỗi đoạn một đợt rồi lưu `built`.
+- Đọc `get_transcript` theo khoảng. Dùng `add_subtitles` cho phụ đề hoặc op `caption` có `speaker` cho câu đắt.
+- `get_source_frames` (≤ 12 ảnh/lần) xem bản ghi. `render_frames` tự kiểm sau khi dựng.
 - Xuất chỉ khi người dùng bảo: `export` → họ bấm "Xuất" trong app (không bấm thay) → `get_job` → báo `checks`. Mở project khác: `open_project`.
 - Trước khi đề xuất dựng, đọc `get_guide("workflow")` và `get_guide("editing-rules")`; phong cách gaming: `get_guide("styles/gaming")`. Mục lục: `get_guide()`.
 - Không bịa lời thoại hay sự kiện chưa nghe, chưa xem; chỗ suy đoán thì nói rõ.
@@ -25,32 +25,19 @@ Người dùng quay buổi chơi bằng OBS, kéo vào ContextCut, rồi nhờ a
 
 ### Các bước
 
-| # | Bước | Việc | Tool | Có từ |
-| --- | --- | --- | --- | --- |
-| 1 | Nắm project | Project, fps, track, bản ghi, playhead, vùng chọn, marker người dùng đặt | `get_editor_state`, `list_recordings`, `get_timeline` | **bây giờ** |
-| 2 | Phân tích | Lời thoại theo từ (track Mic, Discord); phản ứng, khoảng lặng, sự kiện game (P3) | `transcribe`, `get_job`, `get_transcript`; `find_moments` (P3) | **bây giờ** (lời thoại) |
-| 3 | Dàn ý | Danh sách đoạn: vai trò (hook, bối cảnh, thân, cao trào, "trong lúc đó", kết), khoảng thời gian trên bản ghi, POV, lý do một câu, kiểu dựng (thường, montage theo beat, cú cắt mỉa…), trạng thái | `get_outline`, `save_outline` | P3; trước đó viết dàn ý trong chat |
-| 4 | Duyệt | Người dùng đọc, sửa, duyệt dàn ý. Đoạn chưa duyệt thì chưa dựng | — | |
-| 5 | Dựng | Mỗi đoạn đã duyệt là một đợt sửa có nhãn `AI: …` và lý do | `list_operations`, `validate_operations`, `apply_operations` | **bây giờ** |
-| 6 | Tự kiểm | Xem khung hình chỗ vừa sửa: cắt đúng chỗ chưa, zoom đúng chỗ chưa, chữ có che giao diện game không | `render_frames` | **bây giờ** |
-| 7 | Xuất | Chỉ khi người dùng bảo; hỏi tên và chỗ lưu file; app hỏi người dùng xác nhận | `export`, `get_job` | **bây giờ** |
+1. Gọi `get_editor_state` rồi `list_recordings`. Kiểm `track_map` (Mic, Discord, game), dùng `set_track_map` khi Nhan báo sơ đồ sai.
+2. Gọi `transcribe(recording)` và `analyze_moments(recording, game=…)` (xem `games`). Theo dõi từng `job_id` bằng `get_job(job_id, wait_s=50)` đến khi xong. Báo dung lượng model và hỏi Nhan trước khi gọi lại với `allow_download=true`.
+3. Gọi `find_moments` với `kinds`, `min_score` và khoảng frame cần đọc. `said` là lời quanh khoảnh khắc. Đọc `get_transcript(on="source", words=true)` theo khoảng khi cần mốc từng từ. Dùng `get_source_frames(recording, frames)` chỉ quanh ứng viên cần xác nhận, tối đa 12 ảnh/lần.
+4. Gọi `get_outline` rồi `save_outline(outline, base_rev)` với `rev` vừa đọc (`null` khi tạo mới). Mỗi đoạn mới có `status="proposed"`, vai trò, kiểu dựng, POV, lý do và khoảng frame nguồn. Báo Nhan duyệt trong dock **Dàn ý AI**.
+5. Đọc lại dàn ý, chỉ dựng đoạn `approved`. Mỗi đoạn dùng một đợt `apply_operations` nhãn `AI: đoạn N — …`. Đoạn montage áp dụng qua `beat_montage` với cùng kiểu nhãn (xem `patterns/beat-montage`).
+6. Dùng `render_frames` ở điểm cắt, zoom và chỗ đặt chữ để tự kiểm. Đoạn dựng xong thì `save_outline` cập nhật `status="built"` và `built={label, batch_id}`. Gặp `conflict` khi lưu dàn ý thì đọc lại và gộp cập nhật, giữ nguyên ghi chú và quyết định của Nhan.
 
-### Bản hiện tại làm được gì
+### Đọc khoảnh khắc
 
-- Đọc project đang mở: track, clip, composition, marker (guide), các bản ghi, mọi clip trong bin.
-- Trả lời câu hỏi về project ("timeline có gì", "bản ghi nào chưa dùng", "phút 12 là clip nào") bằng số liệu thật từ tool.
-- **Nghe lời thoại**: phiên âm theo từng từ track Mic (Nhan) và Discord (bạn bè), đọc theo khoảng trên timeline hoặc bản ghi gốc.
-- **Xem hình**: lướt bản ghi bằng contact sheet, xem frame gốc ở mốc cụ thể, xem timeline đã dựng (như file xuất) để tự kiểm, xem khung người dùng đang nhìn. Đề xuất dàn ý dựa trên transcript, hình đã xem, marker và lời người dùng kể; chỗ chưa xem thì nói rõ là đoán.
-- **Sửa timeline** phần đã duyệt: cắt bỏ đoạn, cắt/tỉa/dời clip, chèn đoạn từ bản ghi, thêm nhạc, thẻ chữ "Trong lúc đó:", câu đắt theo người nói, phụ đề đầy đủ, marker, **zoom** vào gameplay. Chưa có: hiệu ứng khác (P6).
-- **Xuất** MP4 (YouTube 1080p60 hoặc theo project) sau khi người dùng bấm "Xuất" trong app; **mở** project `.kdenlive` khác.
-
-### Nghe trước khi dựng
-
-1. `list_recordings`: bản ghi nào, có `track_map` chưa (stream nào là Mic, Discord). Sơ đồ đoán sai (người dùng bảo) thì `set_track_map`.
-2. `transcribe(recording)`: trả `job_id` (hoặc `cached: true` nếu đã có). Buổi quay dài mất vài phút đến vài chục phút: báo người dùng, rồi chờ bằng `get_job(job_id, wait_s=50)` (tool tự chờ, trả ngay khi xong; chưa xong thì gọi lại). Đừng hẹn giờ quay lại hay kết thúc lượt khi job chưa xong: ở chế độ không tương tác sẽ không có lượt sau.
-3. Tool báo thiếu model hay thư viện kèm **dung lượng**: hỏi người dùng có đồng ý tải không, đồng ý mới gọi lại với `allow_download: true`. Không tự tải.
-4. Xong thì `get_transcript` theo khoảng (`start_f`, `end_f`), `track` khi chỉ cần một người; `words: true` khi cần mốc từng từ (câu đắt). Đọc từng khoảng, đừng kéo cả buổi 2 giờ một lần.
-5. Dàn ý và mốc cắt dựa vào lời thật: không cắt giữa câu, giữa tràng cười (xem `editing-rules`).
+- `laugh` và `scream` từ AudioSet trên track lời là tín hiệu phản ứng chính. Mic của Nhan đã nén âm lượng nên `reaction` trên Mic hiếm.
+- `reaction` trên `mix` thường là tiếng game đột ngột to. Xem khung hình để xác nhận pha hù.
+- `death` theo preset game. `custom` đánh dấu cấu trúc buổi chơi, ví dụ màn đen khi chuông lặn di chuyển, xem SpookTube, lệnh quay về chuông và menu chính trong Content Warning.
+- `silence` là lúc mọi người im. `scene_cut` đánh dấu hình đổi cảnh.
 
 ### Phụ đề
 
@@ -61,7 +48,7 @@ Người dùng quay buổi chơi bằng OBS, kéo vào ContextCut, rồi nhờ a
 
 Ảnh tốn hạn mức gói AI nhất: đọc chữ (timeline, transcript) trước, xem hình ở chỗ đáng chú ý.
 
-1. Lướt một đoạn dài của bản ghi: `get_contact_sheet(recording, start_f, end_f)`: một ảnh 4×3 ô có nhãn giờ, phần chữ cho biết ô nào là frame nào.
+1. Khi Nhan chỉ một khoảng dài cần xem, `get_contact_sheet(recording, start_f, end_f)` trả một ảnh lưới 4×3 có nhãn giờ và frame từng ô.
 2. Xem kỹ một mốc: `get_source_frames(recording, frames)` (frame gốc, chưa có hiệu ứng; `on: "timeline"` để đưa frame timeline).
 3. Sau khi sửa: `render_frames(frames)` ở chỗ vừa sửa (đầu, giữa, cuối đoạn): đúng như file xuất (cắt, zoom, chữ, phụ đề). Sai thì sửa tiếp hoặc `undo_batch`, rồi kiểm lại.
 4. Người dùng nói "chỗ này": `get_viewer_frame()` là khung họ đang xem; `at_f` dời playhead tới mốc mình muốn chỉ cho họ thấy.
@@ -85,7 +72,7 @@ Người dùng quay buổi chơi bằng OBS, kéo vào ContextCut, rồi nhờ a
 1. `get_editor_state` (lấy `revision`, track) và `get_timeline` đúng khoảng sắp sửa; `list_sources` khi cần id nhạc hay bản ghi. Lần đầu: `list_operations`.
 2. Soạn đợt op theo đoạn đã duyệt; mỗi op cắt hay chuyển cảnh có `reason`. Mốc frame của op sau tính theo timeline sau op trước (`cut_range` làm dời mọi thứ phía sau).
 3. `validate_operations` nếu đợt phức tạp; sửa lỗi theo `op_index`/`field`.
-4. `apply_operations(ops, base_revision, label)`; nhãn ngắn, nói được việc: "AI: cắt đoạn chết 03:10–04:02".
+4. `apply_operations(ops, base_revision, label)` với nhãn ngắn như `AI: đoạn 1 — mở bằng cú cắt mỉa`.
 5. Báo người dùng: nhãn đợt, đã đổi gì (mốc timecode), cảnh báo nếu có, và "Ctrl+Z để hoàn tác". `conflict` thì đọc lại và hỏi lại nếu đoạn đó người dùng vừa sửa.
 6. Đợt sau dùng `revision` trả về làm `base_revision`.
 
@@ -120,12 +107,12 @@ Lỗi nặng nhất là **video thiếu tự nhiên**: chuyển cảnh hay chuy�
 2. **Để khoảnh khắc diễn ra trọn vẹn rồi mới chuyển.** Hành động xong, phản ứng xong (cười, la, câu thoại nói hết) mới cắt.
 3. **Nhân trước, quả sau.** Ví dụ Among Us, người quay là imposter: POV người quay lúc "sực" bạn B, chờ "sực" xong và tràng cười xong, rồi mới sang POV bạn B bị "sực". Đảo vai thì đảo thứ tự.
 4. **Song song thì kể trọn từng mạch.** Ví dụ Minecraft: kể trọn đoạn người quay và bạn A sống chết giữ nhà ban đêm (có thể kèm meme hợp cảnh), sau đó mới sang POV bạn B với thẻ chữ **"Trong lúc đó:"**: B đang thong thả đào tài nguyên dưới hang. Giá trị nằm ở sự tương phản. Xem `patterns/meanwhile`.
-5. **Không đặt điểm cắt hay điểm chuyển POV:**
-   - giữa một từ (theo transcript);
-   - giữa một phản ứng (tràng cười, tiếng la hét);
-   - tạo ra shot ngắn hơn **1,5 giây** (ngưỡng khởi đầu, sẽ chỉnh sau khi Nhan chấm).
+5. **Kiểm mép nguồn `in_f` và `out_f` khi chèn bản ghi.** MCP chặn ba trường hợp sau.
+   - `cut_mid_word` khi mép rơi giữa một từ trên track Mic, Discord hoặc Mix.
+   - `cut_mid_reaction` khi mép rơi giữa tràng cười hoặc tiếng la.
+   - `shot_too_short` khi shot ngắn hơn **1,5 giây**. `beat_montage` được miễn ngưỡng này. Clip không tiếng (`audio: false`, mặc định của montage) không bị kiểm cắt giữa từ hay tiếng cười.
 
-   Được vượt, nhưng phải ghi lý do (ví dụ montage theo beat cố ý dùng shot ngắn). Validator trong app chưa chặn (P3–P4); đến lúc đó tự kiểm bằng `get_transcript(words=true)` quanh mỗi điểm cắt.
+   Hai kiểm tra đầu bỏ qua mép cách đầu hoặc cuối khoảng tối đa 2 frame và gợi ý mốc cuối qua `suggest_f`. Thiếu phiên âm hoặc dữ liệu khoảnh khắc thì tool cảnh báo và bỏ qua phần kiểm tương ứng. Khi cố ý giữ điểm cắt, thêm `allow_cut: "<lý do>"` vào op `insert_clip` để chuyển lỗi thành cảnh báo. Với `split`, `trim` và `cut_range`, tự kiểm lời và phản ứng quanh mép.
 
 ### Nội dung
 
@@ -218,7 +205,7 @@ ContextCut là Kdenlive 26.08.2 sửa nhẹ, thêm cầu nối cho AI. Timeline 
 | `split` | `clip_id`, `at_f` | Cắt clip (cả clip cặp `linked`) làm đôi; `created` = nửa sau |
 | `trim` | `clip_id`, `start_f?`, `end_f?` | Đặt mép mới trên timeline; điểm vào nguồn dời theo mép trái |
 | `move` | `clip_id`, `at_f`, `track?` | Dời clip (cả clip cặp) tới `at_f`; chỗ đích phải trống |
-| `insert_clip` | `source`, `in_f`, `out_f`, `track`, `at_f`, `audio_track?`, `audio_stream?`, `audio?` | Đặt khoảng nguồn `[in_f, out_f)` vào chỗ trống. Track video: hình lên `track`, tiếng xuống `audio_track` (mặc định track audio đối xứng), stream `audio_stream` (chỉ số như `list_recordings`, mặc định stream mặc định); track audio: chỉ tiếng |
+| `insert_clip` | `source`, `in_f`, `out_f`, `track`, `at_f`, `audio_track?`, `audio_stream?`, `audio?`, `gain_db?`, `allow_cut?` | Đặt khoảng nguồn `[in_f, out_f)` vào chỗ trống. Track video nhận hình, tiếng vào `audio_track` (mặc định là track đối xứng). Track audio chỉ nhận tiếng. `allow_cut` ghi lý do chấp nhận điểm cắt (xem `editing-rules`) |
 | `add_music` | `source`, `at_f`, `in_f?`, `out_f?`, `track?`, `gain_db?` | Phần tiếng của nguồn lên track `Nhạc`/`Music` (hoặc `track`), `gain_db` -60…20 |
 | `title_card` | `text`, `start_f`, `end_f`, `track?`, `style?` | Thẻ chữ toàn màn hình (`black` nền đen, `dim` nền mờ), vd. "Trong lúc đó:" |
 | `caption` | `text`, `start_f`, `end_f`, `speaker?`, `track?`, `style?`, `color?`, `uppercase?`, `label?` | Câu đắt chữ viền đen (`bottom`, `top`) hoặc vàng to (`pop`); `color` `#RRGGBB`, `uppercase` in hoa, `label` thêm "<speaker>: ". Có `speaker` mà bỏ trống ba trường kia thì MCP server điền theo người nói (`speakers.json`) và bắt mép về đầu/cuối từ (`snap: false` để tắt) |
@@ -344,22 +331,19 @@ Client không hiện ảnh thì mở file theo đường dẫn trong phần ch�
 | `get_viewer_frame` | Khung người dùng đang xem trong monitor | **bây giờ** |
 | `export` | Xuất MP4 (YouTube 1080p60 hoặc theo project) sau khi người dùng bấm Xuất trong app; kiểm ffprobe | **bây giờ** |
 | `open_project` | Mở project `.kdenlive` khác (app hỏi lưu project đang sửa) | **bây giờ** |
-| `get_context` | Lời thoại + sự kiện gộp theo thời gian | P3 |
 | `get_outline`, `save_outline` | Dàn ý chung với dock "Dàn ý AI": Nhan duyệt từng đoạn; gửi lại `rev` vừa đọc | **bây giờ** |
 | `list_assets` | Thư viện nhạc/SFX/meme của máy (id, giấy phép, tag) | **bây giờ** |
 | `detect_beats` | Dò phách (job nền, cache theo file nhạc) | **bây giờ** |
 | `beat_montage` | Xếp khoảnh khắc lên phách, cắt đúng phách ±1 frame; `preview` trước, áp dụng một bước undo | **bây giờ** |
-| `register_pov`, `sync_pov`, `pov_placeholder`, `pov_switch` | Nhiều POV | P4 |
-
-Tool chưa có thì không gọi được. Người dùng cần thì nói rõ là chưa có, rồi đề xuất cách tạm (người dùng làm tay theo mốc frame).
 
 ## Topic khác
 
 Đọc khi cần bằng `get_guide("<topic>")` hoặc resource `contextcut://guide/<topic>`:
 
+- games: Preset game. Tín hiệu của ba game có sẵn và cách thêm preset từ bản ghi.
 - styles/gaming: Phong cách gaming (funny moments). Funny moments nhiều người chơi kiểu nhóm CKG (HK15, Sangtraan): bố cục, phụ đề câu đắt, meme, thay facecam, nhịp, Minecraft.
-- patterns/irony-cut: Cú cắt mỉa (irony cut). Câu thoại tự tin, cắt gọn sang cảnh phản bác câu đó, nhạc vào đúng điểm cắt.
+- patterns/irony-cut: Cú cắt mỉa (irony cut). Giữ trọn câu tự tin rồi cắt thẳng sang cảnh chứng minh điều ngược lại.
 - patterns/meanwhile: Hai mạch song song ("Trong lúc đó:"). Kể trọn một mạch rồi chuyển sang mạch song song tương phản của người khác, mở bằng thẻ chữ "Trong lúc đó:".
-- patterns/beat-montage: Montage theo beat. Chuỗi khoảnh khắc cùng loại, mỗi cú cắt rơi đúng phách mạnh của bản nhạc (sai số ±1 frame).
+- patterns/beat-montage: Montage theo phách. Xếp khoảnh khắc cùng loại theo phách nhạc, xem trước rồi áp dụng trong một bước undo.
 - patterns/reaction-zoom: Zoom phản ứng thay facecam. Không có facecam, nên nhấn phản ứng bằng zoom vào gameplay (op zoom), phụ đề to, SFX hoặc meme; tự kiểm bằng render_frames.
 - patterns/subtitles: Phụ đề đầy đủ và câu đắt. Hai kiểu phụ đề (đầy đủ trên track phụ đề, câu đắt trên track Chữ), timing theo từ, style theo người nói, khi nào dùng.

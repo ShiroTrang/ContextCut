@@ -5,7 +5,7 @@ order: 10
 ---
 # Gaming: funny moments nhiều người chơi
 
-Mẫu: nhóm CKG, gồm HK15 ("Bắt Nạt Hải Sản") và Sangtraan ("AI MỚI LÀ KẺ XẤU XA?", "ÔNG SANG CÂU CON CÁ"). Game trước mắt là Minecraft, thường là modpack. Nguồn: một buổi quay tối đa khoảng 2 giờ, 1080p60, OBS, không facecam.
+Mẫu từ nhóm CKG gồm HK15 ("Bắt Nạt Hải Sản") và Sangtraan ("AI MỚI LÀ KẺ XẤU XA?", "ÔNG SANG CÂU CON CÁ"). Nguồn thường là một buổi quay OBS tối đa khoảng 2 giờ, 1080p60, không facecam. Xem `games` để chọn preset.
 
 ## Bố cục
 
@@ -32,7 +32,7 @@ Thành phẩm thường dài 14–55 phút.
 ## Minecraft
 
 - Đáng chú ý: chết ("You Died!", màn hình đỏ), boss, đồ hiếm, tai nạn (rơi lava, creeper nổ), troll nhau, cãi nhau trên Discord.
-- Modpack hay đổi giao diện: đừng giả định vị trí HUD. Khi đặt chữ, tránh che thanh máu, hotbar, khung chat (vùng cấm theo game preset có từ P3).
+- Modpack hay đổi giao diện. Xem HUD trước khi đặt chữ để tránh che thanh máu, hotbar và khung chat.
 
 ## Mặc định
 

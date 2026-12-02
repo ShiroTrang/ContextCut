@@ -1,9 +1,10 @@
 {
   "id": "content-warning",
   "name": "Content Warning",
-  "version": 3,
+  "version": 4,
   "aliases": ["cw"],
-  "notes": "Chỉnh theo bản ghi 29/10/2026 (P3b): dò mốc chết khi chữ INVENTORY trên HUD biến mất ít nhất 60 giây. Màn của người ghi không hiện chữ báo chết; pha hù lấy từ lớp âm thanh (la, cười trên mic). Các mốc khác gồm màn đen khi chuông lặn xuống/lên, xem lại video trên SpookTube, lệnh quay về chuông lặn và về menu chính.",
+  "notes": "Chỉnh theo bản ghi 29/10/2026 (P3b): dò mốc chết khi chữ INVENTORY trên HUD biến mất ít nhất 60 giây (chữ HUD chỉ đọc được từ độ rộng quét 960: 640 đọc 0/8, 960 đọc 7/8). Màn của người ghi không hiện chữ báo chết; pha hù lấy từ lớp âm thanh (la, cười trên mic). Các mốc khác gồm màn đen khi chuông lặn xuống/lên, xem lại video trên SpookTube, lệnh quay về chuông lặn và về menu chính.",
+  "scan": {"width": 960},
   "hud_zones": [
     {"name": "Số ngày còn lại, lượt xem, nhiệm vụ", "rect": [0, 0, 0.3, 0.22]},
     {"name": "Đèn pin, pin, phím", "rect": [0.7, 0, 0.3, 0.25]},

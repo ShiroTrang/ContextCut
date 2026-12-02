@@ -13,12 +13,12 @@ Lỗi nặng nhất là **video thiếu tự nhiên**: chuyển cảnh hay chuy�
 2. **Để khoảnh khắc diễn ra trọn vẹn rồi mới chuyển.** Hành động xong, phản ứng xong (cười, la, câu thoại nói hết) mới cắt.
 3. **Nhân trước, quả sau.** Ví dụ Among Us, người quay là imposter: POV người quay lúc "sực" bạn B, chờ "sực" xong và tràng cười xong, rồi mới sang POV bạn B bị "sực". Đảo vai thì đảo thứ tự.
 4. **Song song thì kể trọn từng mạch.** Ví dụ Minecraft: kể trọn đoạn người quay và bạn A sống chết giữ nhà ban đêm (có thể kèm meme hợp cảnh), sau đó mới sang POV bạn B với thẻ chữ **"Trong lúc đó:"**: B đang thong thả đào tài nguyên dưới hang. Giá trị nằm ở sự tương phản. Xem `patterns/meanwhile`.
-5. **Không đặt điểm cắt hay điểm chuyển POV:**
-   - giữa một từ (theo transcript);
-   - giữa một phản ứng (tràng cười, tiếng la hét);
-   - tạo ra shot ngắn hơn **1,5 giây** (ngưỡng khởi đầu, sẽ chỉnh sau khi Nhan chấm).
+5. **Kiểm mép nguồn `in_f` và `out_f` khi chèn bản ghi.** MCP chặn ba trường hợp sau.
+   - `cut_mid_word` khi mép rơi giữa một từ trên track Mic, Discord hoặc Mix.
+   - `cut_mid_reaction` khi mép rơi giữa tràng cười hoặc tiếng la.
+   - `shot_too_short` khi shot ngắn hơn **1,5 giây**. `beat_montage` được miễn ngưỡng này. Clip không tiếng (`audio: false`, mặc định của montage) không bị kiểm cắt giữa từ hay tiếng cười.
 
-   Được vượt, nhưng phải ghi lý do (ví dụ montage theo beat cố ý dùng shot ngắn). Validator trong app chưa chặn (P3–P4); đến lúc đó tự kiểm bằng `get_transcript(words=true)` quanh mỗi điểm cắt.
+   Hai kiểm tra đầu bỏ qua mép cách đầu hoặc cuối khoảng tối đa 2 frame và gợi ý mốc cuối qua `suggest_f`. Thiếu phiên âm hoặc dữ liệu khoảnh khắc thì tool cảnh báo và bỏ qua phần kiểm tương ứng. Khi cố ý giữ điểm cắt, thêm `allow_cut: "<lý do>"` vào op `insert_clip` để chuyển lỗi thành cảnh báo. Với `split`, `trim` và `cut_range`, tự kiểm lời và phản ứng quanh mép.
 
 ## Nội dung
 

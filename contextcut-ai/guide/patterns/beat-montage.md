@@ -1,30 +1,14 @@
 ---
-title: Montage theo beat
-summary: Chuỗi khoảnh khắc cùng loại, mỗi cú cắt rơi đúng phách mạnh của bản nhạc (sai số ±1 frame).
+title: Montage theo phách
+summary: Xếp khoảnh khắc cùng loại theo phách nhạc, xem trước rồi áp dụng trong một bước undo.
 order: 22
 ---
-# Montage theo beat
+# Montage theo phách
 
-Trạng thái: khung (guide v0). Cần `detect_beats`, `beat_montage`, `find_moments` (P3); trước đó chỉ đề xuất bằng chữ.
+Dùng cho chuỗi cảnh chết, pha hù hoặc sự kiện cùng loại, có thể nối ngay sau một cú cắt mỉa.
 
-## Khi dùng
-
-Chuỗi sự kiện cùng loại mà từng cái không đủ dài để đứng riêng: chết liên tiếp ("tạch liên hoàn"), đồ hiếm, fail, troll nhau.
-
-## Các bước
-
-1. Chọn nhạc trong thư viện (có manifest ghi nguồn và giấy phép); ưu tiên bản thu public domain.
-2. `detect_beats` lấy danh sách phách kèm độ mạnh.
-3. Chọn khoảnh khắc (`find_moments`, xác nhận bằng hình ở mốc nghi ngờ).
-4. Mỗi clip có điểm vào hợp lý: khoảnh khắc chính (ví dụ màn hình chết) rơi gần đầu phách, không bị cắt cụt.
-5. `beat_montage` đặt mỗi cú cắt trùng phách mạnh, sai số ±1 frame.
-
-## Lưu ý
-
-- Shot ngắn hơn 1,5 giây được phép trong montage, nhưng ghi lý do.
-- Lời thoại trong montage thường tắt hoặc nhỏ, trừ câu đắt.
-- Hay đi sau một cú cắt mỉa (`patterns/irony-cut`).
-
-## Tool cần
-
-`detect_beats`, `beat_montage`, `find_moments`, `list_assets` (P3), `add_music` (P1c).
+1. `list_assets(kind="music")` để chọn nhạc có nguồn và giấy phép. Dò bằng `detect_beats(asset=id)` cho nhạc thư viện, `source=id` cho nguồn trong bin hoặc `path=...` cho file nhạc. Có `job_id` thì đợi bằng `get_job`.
+2. Chọn cảnh chết/pha hù từ `find_moments(kinds=["death","scream"])`. Xác nhận bằng hình quanh mốc, rồi lấy `key_f` ở khoảnh khắc chính.
+3. Xem trước bằng `beat_montage(moments=[{source, key_f, src_start_f?, src_end_f?, note?}], music, at_f, unit="beat"|"downbeat"|N, lead_units, tail_units, audio="none"|"original"|"game", preview=true)`. `music` là ID thư viện hoặc bin, `at_f` là frame timeline và `N` lấy mỗi N phách. `lead_units` và `tail_units` đếm số ô phách trước và sau `key_f`.
+4. Khoảnh khắc chính rơi đúng phách. Nguồn hụt thì tool dồn ô phách hoặc bỏ cảnh, kèm cảnh báo. Xem `validation`, sửa mép đang cắt ngang lời hay phản ứng rồi cho Nhan xem kế hoạch.
+5. Áp dụng với `preview=false`, `base_revision` từ lần xem trước và `label` của đoạn. Báo nhãn đợt và `max_cut_error_f` đo so với phách thật (mục tiêu ≤ 1 frame). Ctrl+Z một lần hoàn tác cả montage. Nếu cần nhập nhạc thư viện, bước nhập có undo riêng.

@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-KDE-Accepted-GPL
 from contextcut_ai import guide
 
-EXPECTED = ["workflow", "editing-rules", "software", "styles/gaming", "patterns/irony-cut", "patterns/meanwhile",
+EXPECTED = ["workflow", "editing-rules", "software", "games", "styles/gaming", "patterns/irony-cut", "patterns/meanwhile",
             "patterns/beat-montage", "patterns/reaction-zoom", "patterns/subtitles"]
 
 

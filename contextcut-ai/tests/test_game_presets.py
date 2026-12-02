@@ -12,8 +12,8 @@ def test_bundled_presets(tmp_path, monkeypatch):
     monkeypatch.setenv("CONTEXTCUT_PRESETS_DIR", str(tmp_path))
     assert [preset.id for preset in list_presets()] == ["content-warning", "minecraft-create", "too-deep-too-quit"]
     preset = load_preset("CW")
-    assert (preset.name, preset.version) == ("Content Warning", 3)
-    assert (preset.scan.fps, preset.scan.width) == (2, 640)
+    assert (preset.name, preset.version) == ("Content Warning", 4)
+    assert (preset.scan.fps, preset.scan.width) == (2, 960)
     hud, = [event for event in preset.events if event.id == "hud-gone"]
     assert (hud.kind, hud.score, hud.min_gap_s) == ("death", 0.8, 30)
     assert isinstance(hud.detector, OcrDetector)

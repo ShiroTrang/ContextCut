@@ -279,7 +279,8 @@ async def test_beat_montage_preview_validates_exact_ops(mcp, bridge, montage_mus
     assert not result.is_error
     preview = json.loads(text_of(result))
     plan, validation = preview["plan"], preview["validation"]
-    assert validation == {"ok": True, "errors": [], "warnings": []}
+    assert validation["ok"] and validation["errors"] == []
+    assert [warning["code"] for warning in validation["warnings"]] == ["missing_transcript", "missing_moments"]
     assert plan["cuts_f"] == [500, 560, 620]
     assert plan["ops"][-1] == {"type": "add_music", "source": "9", "at_f": 500, "in_f": 30, "out_f": 150, "gain_db": 0}
     assert all(op["audio"] and op["gain_db"] == -12 and "audio_stream" not in op for op in plan["ops"][:-1])
@@ -294,6 +295,7 @@ async def test_beat_montage_game_audio_uses_track_map(mcp, bridge, montage_music
     assert result.is_error and "role game" in text_of(result)
 
     monkeypatch.setattr(trackmap.RecordingStore, "get", lambda _, rec: {
+        "path": bridge.responses["list_sources"]["sources"][0]["path"], "file_hash": "hash",
         "track_map": [{"index": 1, "role": "mix"}, {"index": 2, "role": "game"}]
     } if rec == "4" else None)
     plan = json.loads(text_of(await mcp.call_tool("beat_montage", args)))["plan"]
@@ -318,6 +320,7 @@ async def test_beat_montage_apply_one_batch_and_measure_cuts(mcp, bridge, montag
     assert not result.is_error
     applied = json.loads(text_of(result))
     assert applied["batch_id"] == "b-montage" and applied["revision"] == 1873460
+    assert applied["label"] == "AI: montage theo phách (2 shot)"
     assert applied["max_cut_error_f"] == 3 and "3 frame" in applied["warnings"][-1]
     assert applied["shots"] == preview["plan"]["shots"] and "Ctrl+Z" in applied["hint"]
     assert bridge.calls == [
@@ -654,6 +657,64 @@ def moment_data(moment_recording):
         ],
     })
     return comp, info["file_hash"]
+
+
+@pytest.fixture
+def cut_op(bridge, moment_recording, moment_data):
+    _, path = moment_recording
+    bridge.responses["list_sources"]["sources"][0]["path"] = path.as_posix()
+    return {"type": "insert_clip", "source": "4", "in_f": 155, "out_f": 270, "track": "V1", "at_f": 300}
+
+
+async def test_validate_operations_merges_cut_and_app_issues(mcp, bridge, cut_op):
+    app_error = {"op_index": 0, "field": "track", "message": "Track đang khoá."}
+    app_warning = {"op_index": 0, "message": "Kiểm trên timeline hiện tại."}
+    bridge.responses["validate_operations"] = {"ok": False, "errors": [app_error], "warnings": [app_warning]}
+    result = await mcp.call_tool("validate_operations", {"ops": [cut_op]})
+    assert not result.is_error
+    validation = json.loads(text_of(result))
+    assert validation == {"ok": False, "errors": [app_error, {
+        "op_index": 0, "field": "in_f", "code": "cut_mid_word", "message": "Cắt giữa từ «Ủa».", "suggest_f": 162,
+    }], "warnings": [app_warning]}
+
+
+async def test_apply_operations_blocks_invalid_cut(mcp, bridge, cut_op):
+    result = await mcp.call_tool("apply_operations", {"ops": [cut_op], "base_revision": 1873402, "label": "AI: chèn"})
+    assert result.is_error and "cut_mid_word" in text_of(result) and '"suggest_f":162' in text_of(result)
+    assert [method for method, _ in bridge.calls] == ["get_editor_state", "list_sources"]
+
+
+@pytest.mark.parametrize("tool", ["validate_operations", "apply_operations"])
+async def test_allow_cut_warns_and_is_stripped_before_bridge(mcp, bridge, cut_op, tool):
+    args = {"ops": [cut_op | {"allow_cut": "điểm nhấn"}]}
+    if tool == "apply_operations":
+        args.update(base_revision=1873402, label="AI: chèn")
+    result = await mcp.call_tool(tool, args)
+    assert not result.is_error
+    payload = json.loads(text_of(result))
+    assert payload.get("ok", True)
+    [warning] = payload["warnings"]
+    assert warning["code"] == "cut_mid_word" and "«điểm nhấn»" in warning["message"]
+    assert bridge.calls[-1] == (tool, args | {"ops": [cut_op]})
+
+
+async def test_beat_montage_checks_cuts_before_import(mcp, bridge, montage_music, moment_data, cut_op):
+    comp, file_hash = moment_data
+    cache = moments.cache_path(comp, file_hash)
+    data = moments.load(comp, file_hash)
+    data["events"].append(make_event("laugh", 0.8, 1.2, score=0.9))
+    moments.save(cache, data)
+    bridge.responses["list_sources"]["sources"].pop()  # Nhạc thư viện chưa nhập vào bin.
+    args = MONTAGE_ARGS | {"music": "nhac", "audio": "original"}  # clip có tiếng mới kiểm cắt giữa tràng la
+    result = await mcp.call_tool("beat_montage", args)
+    assert not result.is_error
+    preview = json.loads(text_of(result))
+    assert preview["will_import"] and not preview["validation"]["ok"]
+    assert [error["code"] for error in preview["validation"]["errors"]] == ["cut_mid_reaction"]
+    bridge.calls.clear()
+    result = await mcp.call_tool("beat_montage", args | {"preview": False, "base_revision": preview["revision"]})
+    assert result.is_error and "cut_mid_reaction" in text_of(result)
+    assert [method for method, _ in bridge.calls] == ["get_editor_state", "list_sources"]
 
 
 async def test_find_moments_filters_paging_and_speech(mcp, moment_data):
