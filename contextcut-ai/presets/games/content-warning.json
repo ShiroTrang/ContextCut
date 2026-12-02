@@ -1,0 +1,25 @@
+{
+  "id": "content-warning",
+  "name": "Content Warning",
+  "version": 1,
+  "aliases": ["cw"],
+  "notes": "Các vùng và từ khoá là ước đoán ban đầu, sẽ chỉnh theo bản ghi ở P3b.",
+  "hud_zones": [
+    {"name": "Số ngày còn lại", "rect": [0, 0, 0.3, 0.22]},
+    {"name": "Chỉ tiêu lượt xem", "rect": [0.67, 0.72, 0.33, 0.28]}
+  ],
+  "events": [
+    {
+      "id": "death-text",
+      "kind": "death",
+      "label": "Chữ báo chết",
+      "detector": {"type": "ocr", "rect": [0.2, 0.25, 0.6, 0.5], "keywords": ["YOU DIED", "DEAD"]}
+    },
+    {
+      "id": "spectate-text",
+      "kind": "spectate",
+      "label": "Xem người chơi khác",
+      "detector": {"type": "ocr", "rect": [0.2, 0.25, 0.6, 0.5], "keywords": ["SPECTATING"]}
+    }
+  ]
+}

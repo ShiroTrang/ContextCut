@@ -25,6 +25,15 @@ parakeet = [
     "torch==2.9.1",
     "nvidia-ml-py>=12",
 ]
+# Tìm khoảnh khắc + phách (P3): âm lượng/mẫu âm thanh/phách (librosa), OCR CPU (RapidOCR, model trong wheel),
+# cười/la bằng AudioSet tagger (transformers + torch CUDA, model MIT/ast-finetuned-audioset ~350 MB, tải khi đồng ý).
+moments = [
+    "librosa>=0.11,<0.12",
+    "rapidocr-onnxruntime>=1.4,<1.5",
+    "transformers>=4.53,<5",
+    "torch==2.9.1",
+    "nvidia-ml-py>=12",
+]
 
 [project.scripts]
 contextcut-ai = "contextcut_ai.mcp_server:main"

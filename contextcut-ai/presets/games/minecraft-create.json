@@ -1,0 +1,21 @@
+{
+  "id": "minecraft-create",
+  "name": "Minecraft Forge 1.20.1 + Create",
+  "version": 1,
+  "aliases": ["minecraft"],
+  "notes": "Các ngưỡng và vùng là ước đoán ban đầu, sẽ chỉnh theo bản ghi ở P3b.",
+  "events": [
+    {
+      "id": "death-text",
+      "kind": "death",
+      "label": "Chữ báo chết",
+      "detector": {"type": "ocr", "rect": [0.2, 0.15, 0.6, 0.42], "keywords": ["YOU DIED"]}
+    },
+    {
+      "id": "death-color",
+      "kind": "death",
+      "label": "Màn hình phủ đỏ",
+      "detector": {"type": "color", "rect": [0, 0, 1, 1], "hue": [340, 20], "hue_fraction_min": 0.35, "min_duration_s": 0.5}
+    }
+  ]
+}

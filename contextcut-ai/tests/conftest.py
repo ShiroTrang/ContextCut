@@ -10,6 +10,10 @@ sys.path.insert(0, str(Path(__file__).parent))
 from fake_bridge import FakeBridge  # noqa: E402
 
 
+def pytest_configure(config):
+    config.addinivalue_line("markers", "slow: kiểm thử với model phân tích thật")
+
+
 @pytest.fixture
 def anyio_backend():
     return "asyncio"  # websockets chỉ chạy trên asyncio

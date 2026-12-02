@@ -76,7 +76,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File packaging\run.ps1
 
 ## Game và cách làm từ P3 (Nhan chốt 02/12/2026)
 
-- Game đầu tiên theo bản ghi OBS có sẵn (design §2, §8.7): **Content Warning** (`C:\Users\VuNhan\Videos\2026-10-29 22-45-21.mkv`, 45 phút, dữ liệu cổng P3), game rừng co-op (`2026-10-27 23-55-04.mkv`, tạm id `jungle`), Minecraft Forge 1.20.1 + Create (`Gaming.mkv`). Preset game là dữ liệu: `contextcut-ai/presets/games/<id>.json`.
+- Game đầu tiên theo bản ghi OBS có sẵn (design §2, §8.7): **Content Warning** (`C:\Users\VuNhan\Videos\2026-10-29 22-45-21.mkv`, 45 phút, dữ liệu cổng P3), **Too Deep Too Quit** (bản demo, co-op phiêu lưu rừng; `2026-10-27 23-55-04.mkv`, id `too-deep-too-quit`), Minecraft Forge 1.20.1 + Create (`Gaming.mkv`). Preset game là dữ liệu: `contextcut-ai/presets/games/<id>.json`.
 - P3 chạy kiểu **điều phối + worker**: Claude viết kế hoạch/brief, review mọi diff, build, test, commit; worker là GPT-6.2 Sol qua Codex CLI: `codex exec -m gpt-6.2-sol --ignore-user-config -c model_reasoning_effort=high --sandbox workspace-write -C D:\ContextCut\contextcut - < brief.md` (`--ignore-user-config` bỏ MCP server/plugin của Codex, ~10k token nền mỗi lần). Worker không push, không sửa cấu hình client, không ghi ngoài repo; sandbox không có mạng, không build MSYS2.
 
 ## Giai đoạn

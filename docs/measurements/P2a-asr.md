@@ -67,3 +67,14 @@ Hướng thử nếu lời nói thật cho kết quả giống bài hát: lấy 
 ```powershell
 uv run --directory contextcut-ai --no-sync python tools/asr_eval.py --calibration <file mốc.json> --audio <wav|mkv> [--index N] [--ends] --out kết-quả.json
 ```
+
+## WER đọc văn bản có nhạc nền (P3, 02/12/2026)
+
+Văn bản tham chiếu `D:\ContextCut\docs\VanBan.txt` (422 từ sau chuẩn hoá), Nhan đọc trên nền nhạc game. Cả track (VAD silero → ASR → lọc ảo giác, không tinh chỉnh ranh giới), mỗi model một tiến trình, RTX 3060 6 GB. Script: scratchpad session P3 (`wer_text.py`, dùng `normalize`/`wer` của `tools/asr_eval.py`).
+
+| Bản ghi (track) | parakeet-ctc-vi | large-v3 | phowhisper-large |
+| --- | --- | --- | --- |
+| `DocVanKemNhacNen.mkv` (2 = Mic, 146 s) | 17,8 % (125 s*) | 18,3 % (56 s) | **15,2 %** (58 s) |
+| `DocVanKemNhacNenMicKhac.mkv` (1 = trộn chung, 123 s) | 10,0 % (80 s) | **8,5 %** (59 s) | 12,6 % (58 s; thiếu 39 từ) |
+
+\* gồm nạp model. VRAM đỉnh toàn card 3,7–4,6 GB. Ở `MicKhac`, track 2 (Mic) và 6 câm hoàn toàn (−91 dB): giọng chỉ có trong track 1 (trộn chung với nhạc), track 4 có nhạc. Không model nào thắng cả hai; chênh lệch nhỏ hơn khác biệt giữa hai cách thu. Chưa đổi `asr.PREFERENCE`: cổng timing (< 100 ms) vẫn chờ mốc gõ tay của Nhan.

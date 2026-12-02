@@ -1,0 +1,21 @@
+{
+  "id": "too-deep-too-quit",
+  "name": "Too Deep Too Quit (demo)",
+  "aliases": ["jungle", "tdtq"],
+  "version": 1,
+  "notes": "Các ngưỡng và vùng là ước đoán ban đầu, sẽ chỉnh theo bản ghi ở P3b.",
+  "events": [
+    {
+      "id": "spectate-text",
+      "kind": "spectate",
+      "label": "Chế độ xem người chơi khác",
+      "detector": {"type": "ocr", "rect": [0.2, 0.08, 0.6, 0.32], "keywords": ["SPECTATOR MODE"]}
+    },
+    {
+      "id": "death-color",
+      "kind": "death",
+      "label": "Màn hình mất màu",
+      "detector": {"type": "color", "rect": [0, 0, 1, 1], "saturation_max": 0.18, "min_duration_s": 1.0}
+    }
+  ]
+}
