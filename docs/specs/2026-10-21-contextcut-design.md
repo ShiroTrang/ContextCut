@@ -31,6 +31,7 @@ Vlog, montage và các loại video khác đến sau.
 - Mã nguồn ở repo GitHub private `ShiroTrang/ContextCut`; bạn bè được thêm làm collaborator **[Nhan chốt]**. Repo hiện đang trống.
 - Bạn bè nhận **một bản build chạy được ngay**: tải zip từ GitHub Releases của repo private, hoặc Nhan gửi qua Google Drive với người không quen GitHub. Giải nén, chạy, và lần đầu mở app tự setup **[Nhan chốt]**. Không ai phải cài MSYS2 hay build, trừ người muốn sửa code.
 - Mỗi người dùng AI client của riêng mình: Claude Desktop hoặc Claude Code (gói Pro), Codex, Antigravity **[Nhan chốt]**.
+- **Game đầu tiên** (Nhan chốt 02/12/2026, thay "Minecraft trước"): các game trong bản ghi OBS đã có (5 track §8.1, 1080p60 HEVC, `C:\Users\VuNhan\Videos\`): **Content Warning** (`2026-10-29 22-45-21.mkv`, 45 phút, dữ liệu cổng P3), game phiêu lưu rừng co-op (`2026-10-27 23-55-04.mkv`, 18 phút, chờ Nhan cho tên), Minecraft Forge 1.20.1 + Create (`Gaming.mkv`, 21 phút, preset phụ). `2026-11-17 21-04-55.mkv` là quay web app, không dùng.
 - GPL: đưa bản build cho bạn bè vẫn tính là phát hành, và repo private có collaborator đã cho họ quyền xem mã nguồn. Không cần làm thêm gì (không phải ý kiến pháp lý).
 
 ## 3. Mục tiêu, không làm, phản mục tiêu
@@ -247,7 +248,7 @@ Mục tiêu là không để AI xem ảnh suốt 2 tiếng, vì xem ảnh tốn 
 **Preset theo game:**
 - Mỗi game là một preset dạng dữ liệu (`game_preset.json`): vùng cấm, từ khoá OCR, hiện tượng màu, mẫu âm thanh, cách đọc bộ đếm ngày nếu có.
 - Bộ nhận diện riêng của game chỉ là plugin khi dữ liệu không đủ.
-- **Minecraft làm trước** **[Nhan chốt]**: màn hình chết ("You Died!"), chữ đỏ, tiếng chết, thanh máu về 0. Modpack thường đổi giao diện, nên preset phải chỉnh được theo từng modpack.
+- ~~Minecraft làm trước~~ → **ba preset đầu theo bản ghi có sẵn** **[Nhan chốt 02/12/2026]** (§2): Content Warning trước (chết, chế độ xem người khác, hù doạ: OCR + màu + tiếng game track 4), game rừng co-op ("SPECTATOR MODE" khi chết, tim), Minecraft Create (màn hình chết "You Died!", chữ đỏ, tiếng chết). Modpack và game thường đổi giao diện, nên preset phải chỉnh được theo từng game/modpack.
 - Thêm game mới là một nâng cấp riêng, nhỏ và độc lập. Guide cho người phát triển phải có mục "cách thêm một game".
 
 ### 8.8 Dự án nhiều buổi quay và dạng "100 ngày" **[Nhan chốt dạng video và việc để sau; cách làm là Đề xuất]**
@@ -370,7 +371,7 @@ Mỗi giai đoạn có một cổng phải qua. Ước lượng tuần của v3 
 | **P0** Nền | Import lịch sử Kdenlive vào repo, push lên private; `packaging/build.sh`; đổi tên tối thiểu; fix Waves; `CLAUDE.md` + `AGENTS.md` | Clone sạch → một lệnh build → ContextCut chạy song song với Kdenlive gốc, cấu hình tách riêng |
 | **P1** Cầu nối | AiBridgeServer (WebSocket `127.0.0.1` + token), JSON-RPC, `base_revision`, gom undo có nhãn; `get_editor_state`, `get_timeline`, `list/validate/apply_operations`, `add_markers`; ops `cut_range`, `split`, `trim`, `move`, `insert_clip`, `add_music`, `title_card`, `caption` (bản đơn giản); MCP server Python + bridge client; script đăng ký nhiều client; guide v0 | Từ **Claude Code và Codex**: apply một đợt → hiện trên timeline → Ctrl+Z về y hệt; sửa tay đúng lúc → đợt bị từ chối, timeline không hỏng |
 | **P2** Phụ đề, nhìn, xuất | `transcribe` theo track; phụ đề đầy đủ + câu đắt; 4 tool vision; `export` NVENC/x264 + ffprobe; `zoom` | Phụ đề lệch trung vị < 100 ms trên fixtures; ghi lại client nào hiển thị được ảnh từ tool |
-| **P3** Dàn ý, khoảnh khắc, beat | `find_moments` (mic + preset game), `detect_beats`, `beat_montage`, `get/save_outline` + tab dàn ý; mẫu cú cắt mỉa trong guide | Từ một buổi quay thật khoảng 2 giờ, agent ra dàn ý + đoạn montage chết theo Can Can, Nhan chấm ≥ 4/5 về độ tự nhiên |
+| **P3** Dàn ý, khoảnh khắc, beat | `find_moments` (mic + preset game), `detect_beats`, `beat_montage`, `get/save_outline` + tab dàn ý; mẫu cú cắt mỉa trong guide | Từ một buổi quay thật khoảng 2 giờ, agent ra dàn ý + đoạn montage chết theo Can Can, Nhan chấm ≥ 4/5 về độ tự nhiên. **Đổi 02/12/2026:** chưa có buổi ~2 giờ, dùng bản Content Warning 45 phút (`2026-10-29 22-45-21.mkv`) trừ khi Nhan đưa bản dài hơn; montage chết/hù doạ có intro cú cắt mỉa |
 | **P4** Multi-POV | `register_pov`, `sync_pov`, placeholder, `pov_switch` (viền + nhãn), validator chuyển cảnh, thẻ "Trong lúc đó:" | Bản ghi bạn bè lệch giờ không biết trước → sync sai ≤ 1 frame; thay placeholder không xê dịch clip khác |
 | **P5** Dễ dùng + phân phối | Giao diện Dễ, dock Hoạt động AI (Giữ/Hoàn tác), wizard tự setup, zip portable | Một người bạn cài từ zip trên máy khác, tự làm một video có phụ đề trong < 15 phút, không cần hỏi |
 | **P6** Hiệu ứng, thư viện | Preset freeze kèm màu, flash, glitch, rung; thư viện meme/SFX có tag và manifest; phong cách vlog, montage | Nhan chấm điểm cao hơn bản P3 trên cùng buổi quay |

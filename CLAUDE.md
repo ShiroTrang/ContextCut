@@ -74,6 +74,11 @@ powershell -NoProfile -ExecutionPolicy Bypass -File packaging\run.ps1
 - Hộp thoại của app từ tiến trình nền: `SendKeys` sau `SetForegroundWindow` thường lạc sang cửa sổ khác (khoá foreground). Dùng `contextcut-ai/tools/ui/dialog.ps1` (`PostMessage` nhấp chuột theo toạ độ client; toạ độ nút trong `docs/handoff/P2c.md`). Chạy `claude -p` thử cổng: `contextcut-ai/tools/agent_run.sh`. gdb: gắn vào app đang chạy (`gdb -batch -ex "attach <pid>" -ex continue -ex "bt 40"`), chạy từ đầu dưới gdb thì kẹt splash.
 - `D:\ContextCut` đang được loại khỏi Windows Defender: chỉ tải từ nguồn chính thức. Nhắc Nhan gỡ loại trừ khi xong dự án.
 
+## Game và cách làm từ P3 (Nhan chốt 02/12/2026)
+
+- Game đầu tiên theo bản ghi OBS có sẵn (design §2, §8.7): **Content Warning** (`C:\Users\VuNhan\Videos\2026-10-29 22-45-21.mkv`, 45 phút, dữ liệu cổng P3), game rừng co-op (`2026-10-27 23-55-04.mkv`, tạm id `jungle`), Minecraft Forge 1.20.1 + Create (`Gaming.mkv`). Preset game là dữ liệu: `contextcut-ai/presets/games/<id>.json`.
+- P3 chạy kiểu **điều phối + worker**: Claude viết kế hoạch/brief, review mọi diff, build, test, commit; worker là GPT-6.2 Sol qua Codex CLI: `codex exec -m gpt-6.2-sol --ignore-user-config -c model_reasoning_effort=high --sandbox workspace-write -C D:\ContextCut\contextcut - < brief.md` (`--ignore-user-config` bỏ MCP server/plugin của Codex, ~10k token nền mỗi lần). Worker không push, không sửa cấu hình client, không ghi ngoài repo; sandbox không có mạng, không build MSYS2.
+
 ## Giai đoạn
 
 Mỗi giai đoạn chạy trong **một session mới**: đọc ghi chú bàn giao trước, viết kế hoạch `docs/plans/Pn.md`, làm, kiểm cổng, commit, viết `docs/handoff/Pn.md` (đã xong, lệch thiết kế, lệnh, việc dở). Giai đoạn lớn chia nhiều session, mỗi session kết thúc bằng thứ chạy được và một commit. Hỏi Nhan trước khi push.
@@ -83,7 +88,7 @@ Mỗi giai đoạn chạy trong **một session mới**: đọc ghi chú bàn gi
 | P0 | Nền: repo, build một lệnh, đổi tên tối thiểu, fix Waves | Xong 21/10/2026 (`docs/handoff/P0.md`) |
 | P1 | Cầu nối: AiBridgeServer, JSON-RPC, ops cơ bản, MCP server Python | **Xong** 22/10/2026: P1a cầu nối C++ (`docs/handoff/P1a.md`), P1b MCP server + guide (`docs/handoff/P1b.md`), P1c op sửa timeline, một bước undo mỗi đợt, cổng P1 qua với Claude Code (`docs/handoff/P1c.md`, có tóm tắt P1) |
 | P2 | Phụ đề chuẩn timing, vision, xuất, `zoom` | **Xong** 22/10/2026 trừ một cổng: P2a phiên âm + phụ đề (`docs/handoff/P2a.md`; **đo timing < 100 ms còn chờ mốc tay của Nhan**), P2b xem hình + `zoom` (`docs/handoff/P2b.md`), P2c `export` (xác nhận trong app, NVENC → x264, ffprobe) + `open_project`, review cả P2 (`docs/handoff/P2c.md`, có tóm tắt P2) |
-| P3 | Dàn ý, `find_moments`, `detect_beats`, `beat_montage` | Chưa |
+| P3 | Dàn ý, `find_moments`, `detect_beats`, `beat_montage` | **Đang làm** (`docs/plans/P3.md`: P3a lớp máy, P3b preset thật, P3c phách + montage, P3d dàn ý + dock, P3e validator + guide + cổng) |
 | P4 | Multi-POV, placeholder, sync | Chưa |
 | P5 | Giao diện Dễ, dock Hoạt động AI, zip portable, logo | Chưa |
 | P6 | Hiệu ứng, thư viện meme/SFX | Chưa |
