@@ -27,7 +27,9 @@ from mcp.server.mcpserver.utilities.types import Image
 from mcp.types import ToolAnnotations
 from pydantic import Field
 
-from . import __version__, captions, exporter, guide, jobs, media, outline as outline_file, paths, trackmap, transcript, vision
+from . import __version__, captions, exporter, game_presets, guide, jobs, media, moments
+from . import outline as outline_file
+from . import paths, trackmap, transcript, vision
 from .analysis import asr
 from .bridge_client import BridgeClient
 from .errors import BridgeError, RpcError, agent_message
@@ -633,6 +635,140 @@ def build_server(bridge: BridgeClient | None = None) -> MCPServer:
         more = offset + limit < len(segs)
         return compact({"on": on, "revision": meta["revision"], "fps": meta["fps"], "total": len(segs),
                         "segments": out, "next_cursor": f"{meta['revision']}:{offset + limit}" if more else None})
+
+    @tool(PROJECT_DATA)
+    async def analyze_moments(
+        recording: Annotated[str, Field(min_length=1, description="id bản ghi (list_recordings)")],
+        game: Annotated[str | None, Field(description="id preset game; bỏ trống = dùng preset đã lưu")] = None,
+        force: Annotated[bool, Field(description="chạy lại cả các giai đoạn đã xong")] = False,
+        allow_download: Annotated[bool, Field(description="cho tải model AudioSet (~350 MB) khi người dùng đồng ý")] = False,
+    ) -> str:
+        """Dò phản ứng, cười/la, khoảng im, cắt cảnh và sự kiện theo preset game. Trả job_id để theo dõi bằng get_job,
+        rồi đọc ứng viên qua find_moments. Giai đoạn đã xong được dùng lại nếu tham số không đổi."""
+        comp = await companion()
+        rec = await find_recording(recording)
+        if rec.get("ready") is False:
+            raise ToolError(f"Bản ghi {recording} đang nạp trong app: đợi vài giây rồi gọi lại.")
+        store = trackmap.RecordingStore(comp)
+        try:
+            info = store.ensure(recording, rec["path"])
+        except (OSError, subprocess.CalledProcessError, paths.ToolMissing) as exc:
+            raise ToolError(f"Không đọc được file bản ghi {rec.get('path')} ({exc}).") from exc
+        selected = game if game is not None else info["game"]
+        if selected is not None:
+            try:
+                selected = game_presets.load_preset(selected).id
+            except game_presets.PresetError as exc:
+                try:
+                    options = ", ".join(f"{p.id} ({p.name})" for p in game_presets.list_presets()) or "chưa có"
+                except game_presets.PresetError:
+                    raise ToolError(str(exc)) from exc
+                raise ToolError(f"Không có preset game {selected!r}. Preset hiện có gồm {options}.") from exc
+        if any(importlib.util.find_spec(module) is None
+               for module in ("librosa", "rapidocr_onnxruntime", "transformers", "torch")):
+            raise ToolError("Chưa cài thư viện dò khoảnh khắc. Chạy uv sync --directory contextcut-ai --extra moments "
+                            "và giữ các --extra đã cài trước đó.")
+        params = {"path": info["path"], "hash": info["file_hash"], "companion": comp.as_posix(),
+                  "track_map": info["track_map"], "game": selected, "allow_download": allow_download, "force": force}
+        if game is not None:
+            store.set_game(recording, selected)
+        for job in jobs.recent(50):
+            if job["kind"] == "analyze_moments" and job["status"] in jobs.ACTIVE and job.get("params") == params:
+                return compact({"job_id": job["id"], "status": job["status"], "already_running": True})
+        job = jobs.submit("analyze_moments", params)
+        return compact({"job_id": job["id"], "status": job["status"], "game": selected,
+                        "next": "Gọi get_job(job_id, wait_s=50) để theo dõi, rồi gọi find_moments."})
+
+    @read_tool
+    async def find_moments(
+        recording: Annotated[str | None, Field(description="id bản ghi; bỏ trống = mọi bản ghi đã phân tích")] = None,
+        kinds: Annotated[list[str] | None, Field(description="lọc loại, vd. reaction, laugh, death, scene_cut")] = None,
+        start_f: Annotated[int | None, Field(ge=0, description="lấy sự kiện giao khoảng [start_f, end_f)")] = None,
+        end_f: Annotated[int | None, Field(ge=1, description="frame cuối (không tính)")] = None,
+        on: FramesOn = "source",
+        min_score: Annotated[float, Field(ge=0, le=1, description="điểm tối thiểu của ứng viên")] = 0.3,
+        limit: Annotated[int, Field(ge=1, le=500, description="số ứng viên tối đa mỗi trang")] = 50,
+        cursor: Annotated[str | None, Field(description="next_cursor của trang trước; giữ nguyên bộ lọc")] = None,
+    ) -> str:
+        """Đọc khoảnh khắc từ analyze_moments, xếp điểm cao trước. f là frame đỉnh, said là lời thoại quanh mốc
+        nếu đã phiên âm. Với on=timeline, chỉ hiện phần còn trên timeline."""
+        if start_f is not None and end_f is not None and end_f <= start_f:
+            raise ToolError("end_f phải lớn hơn start_f.")
+        state = await bridge_call("get_editor_state")
+        comp = await companion(state)
+        store = trackmap.RecordingStore(comp)
+        recs = [await find_recording(recording)] if recording is not None else await all_recordings()
+        loaded = {}
+        for rec in recs:
+            rec_id = rec["id"]
+            info = store.get(rec_id)
+            if info and Path(info["path"]) == Path(rec.get("path") or ""):
+                data = moments.load(comp, info["file_hash"])
+                if data is not None:
+                    loaded[rec_id] = (info, data)
+        if not loaded:
+            raise ToolError("Chưa có dữ liệu khoảnh khắc. Gọi analyze_moments(recording) rồi đợi job qua get_job.")
+
+        revision, fps = "source", state["profile"]["fps"]
+        timeline = None
+        if on == "timeline":
+            timeline = await whole_timeline()
+            revision, fps = timeline["revision"], timeline["fps"]
+        fps_value = fps["num"] / fps["den"]
+        offset = 0
+        if cursor:
+            rev, _, off = cursor.rpartition(":")
+            if rev != str(revision) or not off.isdigit():
+                raise ToolError("Timeline đã đổi (hoặc cursor sai) từ trang trước. Đọc lại từ trang đầu (bỏ cursor).")
+            offset = int(off)
+
+        candidates, incomplete = [], []
+        for rec_id, (info, data) in loaded.items():
+            places = transcript.placements(timeline["items"], rec_id) if timeline is not None else None
+            incomplete.extend(item | {"recording": rec_id} for item in moments.incomplete(data))
+            for event in moments.query(data, kinds, None, None, min_score, None):
+                for lo, hi, peak, place in moments.frame_ranges(event, fps_value, places):
+                    if (start_f is not None and hi <= start_f) or (end_f is not None and lo >= end_f):
+                        continue
+                    item = {"kind": event["kind"], "f": peak, "start_f": lo, "end_f": hi,
+                            "tc": transcript.timecode(peak, fps_value), "score": event["score"], "role": event.get("role")}
+                    item.update({key: event["detail"][key] for key in ("label", "event") if key in event["detail"]})
+                    if recording is None:
+                        item["recording"] = rec_id
+                    candidates.append((item, rec_id, place, event))
+        candidates.sort(key=lambda candidate: (-candidate[0]["score"], candidate[0]["f"]))
+
+        words_by_placement = {}
+        transcripts = {}
+        page = []
+        for item, rec_id, place, event in candidates[offset:offset + limit]:
+            info, _ = loaded[rec_id]
+            key = (rec_id, place)
+            if key not in words_by_placement:
+                if rec_id not in transcripts:
+                    transcripts[rec_id] = transcript.load(comp, info["file_hash"])
+                tr = transcripts[rec_id]
+                segments = []
+                if tr:
+                    segments = (transcript.on_source(tr, fps_value, rec_id) if place is None
+                                else transcript.on_timeline(tr, [place], fps_value, rec_id))
+                speech = {t["index"] for t in info["track_map"] if t["role"] in ("mic", "discord", "mix")}
+                words_by_placement[key] = sorted((word for seg in segments if seg["track"] in speech
+                                                  for word in seg["words"]), key=lambda word: word["start"])
+            said = moments.nearby_speech(words_by_placement[key], event, fps_value, place)
+            if said:
+                item["said"] = said
+            page.append(item)
+
+        more = offset + limit < len(candidates)
+        out = {"on": on, "revision": revision, "fps": fps, "total": len(candidates), "items": page,
+               "next_cursor": f"{revision}:{offset + limit}" if more else None,
+               "hint": "Xem ảnh chỉ quanh ứng viên đáng chú ý: get_source_frames(recording, [f…])"}
+        if recording is not None:
+            out["recording"] = recording
+        if incomplete:
+            out["incomplete"] = incomplete
+        return compact(out)
 
     @tool(DESTRUCTIVE)
     async def add_subtitles(

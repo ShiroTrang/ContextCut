@@ -15,8 +15,9 @@ from mcp import Client
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 from p2_fixture import make_frame_code_video, make_obs_mkv, read_frame_code  # noqa: E402
 
-from contextcut_ai import guide, outline, paths, trackmap, vision
+from contextcut_ai import guide, moments, outline, paths, trackmap, vision
 from contextcut_ai.analysis import asr
+from contextcut_ai.analysis.events import make_event
 from contextcut_ai.bridge_client import BridgeClient
 from contextcut_ai.mcp_server import build_server
 
@@ -36,9 +37,9 @@ def text_of(result) -> str:
 
 READ_TOOLS = {"get_editor_state", "get_timeline", "list_recordings", "list_sources", "get_guide", "list_operations",
               "validate_operations", "get_job", "get_transcript", "get_source_frames", "get_contact_sheet",
-              "render_frames", "get_viewer_frame", "get_outline"}
+              "render_frames", "get_viewer_frame", "get_outline", "find_moments"}
 EDIT_TOOLS = {"apply_operations", "undo_batch", "add_markers", "import_media", "set_track_map", "cancel_job", "transcribe",
-              "add_subtitles", "export", "open_project", "save_outline"}
+              "add_subtitles", "export", "open_project", "save_outline", "analyze_moments"}
 
 
 async def test_lists_tools(mcp):
@@ -453,6 +454,105 @@ async def test_get_transcript_tool(mcp, bridge, tmp_path, obs_mkv):
     assert len(page1["segments"]) == 1 and page1["next_cursor"]
     page2 = json.loads(text_of(await mcp.call_tool("get_transcript", {"limit": 1, "cursor": page1["next_cursor"]})))
     assert page2["segments"][0]["text"] == "Nghe nè." and page2["next_cursor"] is None
+
+
+@pytest.fixture
+def moment_recording(bridge, tmp_path, obs_mkv, monkeypatch):
+    monkeypatch.setenv("CONTEXTCUT_PRESETS_DIR", str(tmp_path / "presets"))
+    comp = tmp_path / "P.contextcut"
+    with_companion(bridge, comp, obs_mkv)
+    return comp, obs_mkv
+
+
+async def test_analyze_moments_stores_game_and_submits(mcp, moment_recording, submitted, monkeypatch):
+    from contextcut_ai import mcp_server
+
+    monkeypatch.setattr(mcp_server.importlib.util, "find_spec", lambda module: object())
+    comp, path = moment_recording
+    store = trackmap.RecordingStore(comp)
+    info = store.ensure("4", path)
+    data = json.loads(store.file.read_text(encoding="utf-8"))
+    del data["recordings"]["4"]["game"]
+    store.file.write_text(json.dumps(data), encoding="utf-8")
+    assert store.get("4")["game"] is None
+    result = await mcp.call_tool("analyze_moments", {"recording": "4", "game": "CW", "force": True})
+    assert not result.is_error, text_of(result)
+    assert json.loads(text_of(result))["job_id"] == "transcribe-1"
+    assert submitted == [("analyze_moments", {
+        "path": info["path"], "hash": info["file_hash"], "companion": comp.as_posix(),
+        "track_map": info["track_map"], "game": "content-warning", "allow_download": False, "force": True,
+    })]
+    assert store.get("4")["game"] == "content-warning"
+    await mcp.call_tool("analyze_moments", {"recording": "4", "allow_download": True})
+    assert submitted[-1][1]["game"] == "content-warning" and submitted[-1][1]["allow_download"] is True
+    store.set_game("4", None)
+    await mcp.call_tool("analyze_moments", {"recording": "4"})
+    assert submitted[-1][1]["game"] is None
+
+
+async def test_analyze_moments_unknown_game_and_missing_extra(mcp, moment_recording, submitted, monkeypatch):
+    from contextcut_ai import mcp_server
+
+    monkeypatch.setattr(mcp_server.importlib.util, "find_spec", lambda module: None)
+    wrong = await mcp.call_tool("analyze_moments", {"recording": "4", "game": "lạ"})
+    assert wrong.is_error and "content-warning (Content Warning)" in text_of(wrong)
+    assert "too-deep-too-quit (Too Deep Too Quit (demo))" in text_of(wrong)
+    missing = await mcp.call_tool("analyze_moments", {"recording": "4"})
+    assert missing.is_error and "--extra moments" in text_of(missing) and "ImportError" not in text_of(missing)
+    assert submitted == []
+
+
+@pytest.fixture
+def moment_data(moment_recording):
+    comp, path = moment_recording
+    write_transcript(comp, path)
+    info = trackmap.RecordingStore(comp).get("4")
+    moments.save(moments.cache_path(comp, info["file_hash"]), {
+        "version": 1, "recording": {"path": info["path"], "hash": info["file_hash"], "duration_s": 10},
+        "game": "content-warning",
+        "stages": {stage: {"params_hash": "x", "done": True} for stage in ("audio", "templates", "video")},
+        "skipped": [{"detector": "audio_template", "reason": "Thiếu track game."}],
+        "events": [
+            make_event("reaction", 1.5, 2.7, 1.7, 0.7, "mic") | {"stage": "audio"},
+            make_event("death", 4.75, 6, 5, 0.9, label="Bị hạ", event="death") | {"stage": "video"},
+            make_event("death", 7.5, 8, score=0.95) | {"stage": "video"},
+            make_event("death", 5, 6, score=0.2) | {"stage": "video"},
+        ],
+    })
+    return comp, info["file_hash"]
+
+
+async def test_find_moments_filters_paging_and_speech(mcp, moment_data):
+    filters = {"recording": "4", "kinds": ["death"], "start_f": 270, "end_f": 450, "min_score": 0.5}
+    result = json.loads(text_of(await mcp.call_tool("find_moments", filters)))
+    assert result["total"] == 1
+    assert result["items"] == [
+        {"kind": "death", "f": 300, "start_f": 285, "end_f": 360, "tc": "00:05.00", "score": 0.9,
+         "role": None, "label": "Bị hạ", "event": "death", "said": "Ủa alo? Nghe nè. Ngoài clip"}
+    ]
+    assert [entry["detector"] for entry in result["incomplete"]] == ["audio_template", "tags"]
+    assert "get_source_frames" in result["hint"]
+    page1 = json.loads(text_of(await mcp.call_tool("find_moments", {"limit": 1})))
+    assert page1["total"] == 3 and page1["items"][0]["f"] == 450 and page1["items"][0]["recording"] == "4"
+    page2 = json.loads(text_of(await mcp.call_tool("find_moments", {"limit": 2, "cursor": page1["next_cursor"]})))
+    assert [item["f"] for item in page2["items"]] == [300, 102] and page2["next_cursor"] is None
+
+
+async def test_find_moments_timeline_clips_ranges_and_speech(mcp, moment_data):
+    result = json.loads(text_of(await mcp.call_tool("find_moments", {"recording": "4", "on": "timeline"})))
+    assert result["total"] == 2
+    death, reaction = result["items"]
+    assert (death["f"], death["start_f"], death["end_f"], death["said"]) == (180, 165, 240, "Ủa alo? Nghe nè.")
+    assert (reaction["f"], reaction["start_f"], reaction["end_f"]) == (0, 0, 42)
+    ranged = json.loads(text_of(await mcp.call_tool("find_moments", {"on": "timeline", "start_f": 42, "end_f": 166})))
+    assert [item["kind"] for item in ranged["items"]] == ["death"]
+    stale = await mcp.call_tool("find_moments", {"on": "timeline", "cursor": "source:1"})
+    assert stale.is_error and "bỏ cursor" in text_of(stale)
+
+
+async def test_find_moments_unanalyzed(mcp, moment_recording):
+    result = await mcp.call_tool("find_moments", {"recording": "4"})
+    assert result.is_error and "analyze_moments" in text_of(result)
 
 
 def applied_ops(bridge) -> list[dict]:

@@ -84,7 +84,10 @@ class RecordingStore:
         os.replace(tmp, self.file)
 
     def get(self, rec_id: str) -> dict[str, Any] | None:
-        return self._load()["recordings"].get(rec_id)
+        rec = self._load()["recordings"].get(rec_id)
+        if rec is not None:
+            rec.setdefault("game", None)
+        return rec
 
     def ensure(self, rec_id: str, path: str | Path) -> dict[str, Any]:
         """Bản ghi đã có và file không đổi (đường dẫn, kích thước, mtime) → giữ nguyên, kể cả sơ đồ người dùng sửa."""
@@ -93,15 +96,26 @@ class RecordingStore:
         data = self._load()
         rec = data["recordings"].get(rec_id)
         if rec and rec["path"] == p.as_posix() and rec["size"] == st.st_size and rec["mtime"] == int(st.st_mtime):
+            rec.setdefault("game", None)
             return rec
         probed = media.probe(p)
         rec = {"path": p.as_posix(), "size": st.st_size, "mtime": int(st.st_mtime), "file_hash": media.fast_hash(p),
                "duration_s": probed.duration_s,
                "streams": [{"index": s.index, "title": s.title, "channels": s.channels, "sample_rate": s.sample_rate}
                            for s in probed.streams],
-               "track_map": default_map(probed.streams)}
+               "track_map": default_map(probed.streams), "game": None}
         data["recordings"][rec_id] = rec
         self._save(data)
+        return rec
+
+    def set_game(self, rec_id: str, game_id: str | None) -> dict[str, Any]:
+        """Lưu id preset đã chọn cho bản ghi."""
+        data = self._load()
+        rec = data["recordings"][rec_id]
+        if rec.get("game") != game_id:
+            rec["game"] = game_id
+            self._save(data)
+        rec.setdefault("game", None)
         return rec
 
     def set_track_map(self, rec_id: str, entries: list[dict[str, Any]]) -> dict[str, Any]:

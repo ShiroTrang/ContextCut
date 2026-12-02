@@ -336,6 +336,8 @@ Client không hiện ảnh thì mở file theo đường dẫn trong phần ch�
 | `get_job`, `cancel_job` | Theo dõi / huỷ job nền (phiên âm, dựng khung hình, xuất) | **bây giờ** |
 | `transcribe` | Phiên âm theo từ track Mic/Discord của bản ghi (job nền) | **bây giờ** |
 | `get_transcript` | Lời thoại theo câu/từ, người nói, frame timeline hoặc nguồn; phân trang | **bây giờ** |
+| `analyze_moments` | Dò phản ứng, khoảng im, cắt cảnh và sự kiện game trong job nền | **bây giờ** |
+| `find_moments` | Lọc khoảnh khắc theo loại, điểm và khoảng frame; kèm lời thoại nếu có | **bây giờ** |
 | `add_subtitles` | Phụ đề đầy đủ từ transcript vào track phụ đề Kdenlive (một bước undo; `preview` xem trước) | **bây giờ** |
 | `get_contact_sheet`, `get_source_frames` | Xem bản ghi gốc: lưới ảnh một đoạn, khung ở từng frame | **bây giờ** |
 | `render_frames` | Xem timeline đã dựng (như file xuất) để tự kiểm | **bây giờ** |
@@ -343,7 +345,7 @@ Client không hiện ảnh thì mở file theo đường dẫn trong phần ch�
 | `export` | Xuất MP4 (YouTube 1080p60 hoặc theo project) sau khi người dùng bấm Xuất trong app; kiểm ffprobe | **bây giờ** |
 | `open_project` | Mở project `.kdenlive` khác (app hỏi lưu project đang sửa) | **bây giờ** |
 | `get_context` | Lời thoại + sự kiện gộp theo thời gian | P3 |
-| `find_moments`, `detect_beats`, `beat_montage`, `get_outline`, `save_outline`, `list_assets` | Khoảnh khắc, beat, dàn ý, thư viện nhạc/SFX/meme | P3 |
+| `detect_beats`, `beat_montage`, `get_outline`, `save_outline`, `list_assets` | Beat, dàn ý, thư viện nhạc/SFX/meme | P3 |
 | `register_pov`, `sync_pov`, `pov_placeholder`, `pov_switch` | Nhiều POV | P4 |
 
 Tool chưa có thì không gọi được. Người dùng cần thì nói rõ là chưa có, rồi đề xuất cách tạm (người dùng làm tay theo mốc frame).

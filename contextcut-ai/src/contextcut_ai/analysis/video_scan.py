@@ -23,9 +23,14 @@ Ocr = Callable[[np.ndarray], list[tuple[str, float]]]
 
 
 def iter_frames(path: str | Path, fps: float, width: int,
-                hwaccel: str | None = "auto") -> Iterator[tuple[float, np.ndarray]]:
+                hwaccel: str | None = "auto", *, start_s: float = 0.0,
+                end_s: float | None = None) -> Iterator[tuple[float, np.ndarray]]:
     if not math.isfinite(fps) or fps <= 0 or width <= 0:
         raise ValueError("Tốc độ quét và chiều rộng phải lớn hơn 0")
+    if not math.isfinite(start_s) or start_s < 0 or (
+        end_s is not None and (not math.isfinite(end_s) or end_s <= start_s)
+    ):
+        raise ValueError("Khoảng quét phải bắt đầu từ 0 trở lên và có điểm cuối sau điểm đầu")
     video = media.probe(path).video
     if video is None or min(video.width, video.height) <= 0:
         raise ValueError(f"Không tìm thấy kích thước khung hình của {path}")
@@ -40,8 +45,13 @@ def iter_frames(path: str | Path, fps: float, width: int,
         cmd = [ffmpeg, "-hide_banner", "-loglevel", "error", "-nostdin"]
         if accelerator is not None:
             cmd += ["-hwaccel", accelerator]
+        if start_s:
+            cmd += ["-ss", f"{start_s:.6f}"]
         # Giữ kích thước mã hoá mà ffprobe trả về, kể cả khi file có thẻ xoay.
-        cmd += ["-noautorotate", "-i", str(path), "-map", "0:v:0", "-vf", f"fps={fps},scale={width}:-2",
+        cmd += ["-noautorotate", "-i", str(path)]
+        if end_s is not None:
+            cmd += ["-t", f"{end_s - start_s:.6f}"]
+        cmd += ["-map", "0:v:0", "-vf", f"fps={fps},scale={width}:-2",
                 "-f", "rawvideo", "-pix_fmt", "rgb24", "-"]
         with subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                               creationflags=media.NO_WINDOW) as process:
@@ -50,7 +60,10 @@ def iter_frames(path: str | Path, fps: float, width: int,
                 data = process.stdout.read(frame_size)
                 while len(data) == frame_size:
                     frame = np.frombuffer(data, dtype=np.uint8).reshape(height, width, 3)
-                    yield index / fps, frame
+                    stamp = start_s + index / fps
+                    if end_s is not None and stamp >= end_s:
+                        return
+                    yield stamp, frame
                     index += 1
                     data = process.stdout.read(frame_size)
                 code = process.wait()

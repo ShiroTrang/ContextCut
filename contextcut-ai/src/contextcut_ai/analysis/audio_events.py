@@ -5,7 +5,7 @@
 from __future__ import annotations
 
 import subprocess
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from pathlib import Path
 
 import numpy as np
@@ -15,12 +15,26 @@ from ..media import NO_WINDOW
 from .events import Event, make_event, merge_close
 
 
-def read_audio(path: str | Path, stream_index: int, sr: int = 16000) -> np.ndarray:
+def read_audio(path: str | Path, stream_index: int, sr: int = 16000,
+               *, heartbeat: Callable[[], None] | None = None) -> np.ndarray:
     """Đọc stream theo chỉ số tuyệt đối của ffprobe, trả mẫu mono float32."""
     cmd = [paths.find_tool("ffmpeg"), "-hide_banner", "-loglevel", "error", "-nostdin", "-i", str(path),
            "-map", f"0:{stream_index}", "-vn", "-f", "f32le", "-ac", "1", "-ar", str(sr), "-"]
-    result = subprocess.run(cmd, capture_output=True, check=True, creationflags=NO_WINDOW)
-    return np.frombuffer(result.stdout, dtype="<f4")
+    with subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, creationflags=NO_WINDOW) as process:
+        try:
+            while True:
+                try:
+                    output, errors = process.communicate(timeout=1 if heartbeat is not None else None)
+                    break
+                except subprocess.TimeoutExpired:
+                    heartbeat()
+        finally:
+            if process.poll() is None:
+                process.kill()
+                process.communicate()
+        if process.returncode:
+            raise subprocess.CalledProcessError(process.returncode, cmd, output, errors)
+    return np.frombuffer(output, dtype="<f4")
 
 
 def loudness_db(samples: np.ndarray, sr: int, hop_s: float = 0.05, win_s: float = 0.1) -> np.ndarray:
