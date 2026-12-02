@@ -9,7 +9,7 @@ Chọn preset bằng `analyze_moments(recording, game=...)`. Bỏ `game` để d
 
 | ID (bí danh) | Dò gì |
 | --- | --- |
-| `content-warning` (`cw`) | Dò người quay chết khi chữ `INVENTORY` trên HUD mất ít nhất 60 giây. Góc nhìn này không cho biết lúc đồng đội chết. `custom` đánh dấu màn đen khi chuông lặn di chuyển, xem SpookTube, lệnh về chuông và menu chính. |
+| `content-warning` (`cw`) | Dò người quay chết khi chữ `INVENTORY` trên HUD mất ít nhất 60 giây. Góc nhìn này không cho biết lúc đồng đội chết. `custom` đánh dấu màn đen khi chuông lặn di chuyển, xem SpookTube, lệnh về chuông và menu chính. Bạn bè nói qua voice trong game (track `game`, Discord gần như im): trước `transcribe`, `set_track_map` cho track game `transcribe: true`, speaker "bạn bè (voice trong game)". |
 | `minecraft-create` (`minecraft`) | Dò chữ `You Died!`, `Respawn`, `Title Screen` hoặc `Slain By`. Cảnh màn hình đỏ cần sự kiện OCR xác nhận trong 3 giây. Giao diện mod có thể đổi vùng chữ. |
 | `too-deep-too-quit` (`jungle`, `tdtq`) | Tìm chữ `SPECTATOR MODE` và cảnh mất màu. Vùng và ngưỡng mới là ước đoán, cần xem khung hình để xác nhận. |
 

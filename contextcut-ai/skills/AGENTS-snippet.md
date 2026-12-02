@@ -20,7 +20,7 @@ ContextCut là app dựng video gaming của Nhan. Dùng MCP server `contextcut`
 3. **Nhân trước, quả sau.** Ví dụ Among Us, người quay là imposter: POV người quay lúc "sực" bạn B, chờ "sực" xong và tràng cười xong, rồi mới sang POV bạn B bị "sực". Đảo vai thì đảo thứ tự.
 4. **Song song thì kể trọn từng mạch.** Ví dụ Minecraft: kể trọn đoạn người quay và bạn A sống chết giữ nhà ban đêm (có thể kèm meme hợp cảnh), sau đó mới sang POV bạn B với thẻ chữ **"Trong lúc đó:"**: B đang thong thả đào tài nguyên dưới hang. Giá trị nằm ở sự tương phản. Xem `patterns/meanwhile`.
 5. **Kiểm mép nguồn `in_f` và `out_f` khi chèn bản ghi.** MCP chặn ba trường hợp sau.
-   - `cut_mid_word` khi mép rơi giữa một từ trên track Mic, Discord hoặc Mix.
+   - `cut_mid_word` khi mép rơi giữa một từ trên bất kỳ track nào đã phiên âm.
    - `cut_mid_reaction` khi mép rơi giữa tràng cười hoặc tiếng la.
    - `shot_too_short` khi shot ngắn hơn **1,5 giây**. `beat_montage` được miễn ngưỡng này. Clip không tiếng (`audio: false`, mặc định của montage) không bị kiểm cắt giữa từ hay tiếng cười.
 

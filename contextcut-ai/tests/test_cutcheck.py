@@ -22,7 +22,7 @@ def check(tmp_path, monkeypatch):
             "track_map": [{"index": index, "role": role}
                           for index, role in enumerate(["mic", "discord", "mix", "game"])]}
     segments = [segment(0, "khoan", 100, 130), segment(1, "nè", 110, 125),
-                segment(2, "rồi", 150, 165), segment(3, "game", 90, 180)]
+                segment(2, "rồi", 150, 165), segment(3, "chạy", 300, 330)]
     monkeypatch.setattr(trackmap.RecordingStore, "get", lambda _, source: info if source == "4" else None)
     monkeypatch.setattr(transcript, "load", lambda *_: {"segments": segments})
     monkeypatch.setattr(moments, "load", lambda *_: {"events": []})
@@ -51,6 +51,12 @@ def test_checks_discord_and_mix(check):
     first, second = check(insert(in_f=115), insert(in_f=155, out_f=230))["errors"]
     assert first["suggest_f"] == 125 and "nè" in first["message"]
     assert second["suggest_f"] == 165 and "rồi" in second["message"]
+
+
+def test_checks_every_transcribed_track(check):
+    # Track game chỉ có trong transcript khi người dùng chọn phiên âm (voice trong game).
+    [error] = check(insert(in_f=315, out_f=400))["errors"]
+    assert error["suggest_f"] == 330 and "chạy" in error["message"]
 
 
 @pytest.mark.parametrize("edge", [99, 101, 102, 128, 129, 130])

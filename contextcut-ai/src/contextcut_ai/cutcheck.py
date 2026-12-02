@@ -9,7 +9,6 @@ from . import moments, trackmap, transcript
 
 TOLERANCE_F = 2
 MIN_SHOT_S = 1.5
-SPEECH_ROLES = {"mic", "discord", "mix"}
 REACTION_NAMES = {"laugh": "tiếng cười", "scream": "tiếng la"}
 
 
@@ -40,10 +39,9 @@ def check(ops: list[dict[str, Any]], recordings: dict[str, str], companion: Path
             if tr is None:
                 warnings.append(_issue(index, "in_f", "missing_transcript", f"Bản ghi {source} chưa phiên âm."))
             else:
-                speech = {entry["index"] for entry in info["track_map"] if entry["role"] in SPEECH_ROLES}
+                # Mọi track đã phiên âm đều là lời nói (Content Warning: bạn bè nói qua voice trong game, track game).
                 words = [(word["start_f"], word["end_f"], word["w"])
-                         for seg in transcript.on_source(tr, fps, source) if seg["track"] in speech
-                         for word in seg["words"]]
+                         for seg in transcript.on_source(tr, fps, source) for word in seg["words"]]
             if data is None:
                 warnings.append(_issue(index, "in_f", "missing_moments", f"Bản ghi {source} chưa dò khoảnh khắc."))
             else:
