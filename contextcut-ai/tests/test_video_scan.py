@@ -2,13 +2,16 @@
 # SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-KDE-Accepted-GPL
 import shutil
 import subprocess
+import sys
 from contextlib import closing
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
 
 from contextcut_ai.analysis import video_scan
+from contextcut_ai.analysis.events import make_event
 from contextcut_ai.game_presets import GamePreset
 from contextcut_ai.paths import ToolMissing, find_tool
 
@@ -82,7 +85,6 @@ def test_video_scan_cut_color_ocr_and_unicode(ffmpeg, tmp_path):
 
 def test_auto_falls_back_only_before_first_frame_and_closes(monkeypatch):
     from io import BytesIO
-    from types import SimpleNamespace
 
     processes = []
 
@@ -118,6 +120,104 @@ def test_auto_falls_back_only_before_first_frame_and_closes(monkeypatch):
     cuda, cpu = processes
     assert not cuda.killed and cpu.killed
     assert all(process.stdout.closed for process in processes)
+
+
+@pytest.mark.parametrize(("text", "keyword", "matched"), [
+    ("YOU DIED!", "YOU DIED", True),
+    ("OUDIED", "YOU DIED", True),
+    ("ShiroDayoo was slain by Ignivorus", "SLAIN BY", True),
+    ("ShiroDayoo was slan by Ignivorus", "SLAIN BY", True),
+    ("ShiroDayoo was slaxin by Ignivorus", "SLAIN BY", True),
+    ("Respawn", "RESPAWN", True),
+    ("DEADLINE 3 DAYS", "YOU DIED", False),
+    ("Quandaden", "DEAD", False),
+    ("Press F3 now", "F3", False),
+])
+def test_ocr_keyword_matching(text, keyword, matched):
+    lines = [(text, 0.9)]
+    result = video_scan._ocr_match(lines, [video_scan._normalize(keyword)], 0.8)
+    assert result == (lines[0] if matched else None)
+
+
+def test_ocr_engine_options_and_pixel_boxes(monkeypatch):
+    sizes = []
+
+    class Engine:
+        def __init__(self, *, det_limit_type, det_limit_side_len):
+            assert det_limit_type == "max"
+            sizes.append(det_limit_side_len)
+
+        def __call__(self, image, *, use_cls):
+            assert use_cls is False
+            assert image.flags.c_contiguous
+            assert image[0, 0].tolist() == [3, 2, 1]
+            return [([[40, 10], [60, 35], [50, 60], [10, 50]], "RESPAWN", 0.9)], None
+
+    monkeypatch.setitem(sys.modules, "rapidocr_onnxruntime", SimpleNamespace(RapidOCR=Engine))
+    video_scan.rapid_ocr.cache_clear()
+    video_scan.rapid_ocr_boxes.cache_clear()
+    try:
+        frame = np.full((64, 64, 3), (1, 2, 3), dtype=np.uint8)
+        assert video_scan.rapid_ocr()(frame) == [("RESPAWN", 0.9)]
+        assert video_scan.rapid_ocr(640) is video_scan.rapid_ocr(640)
+        assert video_scan.rapid_ocr_boxes()(frame) == [("RESPAWN", 0.9, (10.0, 10.0, 60.0, 60.0))]
+        assert sizes == [480, 640, 960]
+    finally:
+        video_scan.rapid_ocr.cache_clear()
+        video_scan.rapid_ocr_boxes.cache_clear()
+
+
+@pytest.mark.parametrize("target", ["ocr", "audio_template"])
+def test_confirmation_keeps_only_nearby_hits(monkeypatch, target):
+    detector = {"type": "ocr", "rect": [0, 0, 1, 1], "keywords": ["YOU DIED"]}
+    if target == "audio_template":
+        detector = {"type": "audio_template", "role": "game", "template": "chết.wav"}
+    preset = GamePreset.model_validate({
+        "id": "test", "name": "Bản thử", "scan": {"fps": 1},
+        "events": [
+            {"id": "red", "kind": "death", "label": "Đỏ", "min_gap_s": 10,
+             "confirm": {"event": "witness", "within_s": 2},
+             "detector": {"type": "color", "rect": [0, 0, 1, 1], "hue": [340, 20]}},
+            {"id": "witness", "kind": "death", "label": "Xác nhận", "detector": detector},
+        ],
+    })
+
+    def frames(*args):
+        for t in range(10):
+            rgb = (255, 0, 0) if t in (1, 8) else (255, 255, 255) if t == 4 else (0, 0, 0)
+            yield t, np.full((2, 2, 3), rgb, dtype=np.uint8)
+
+    monkeypatch.setattr(video_scan, "iter_frames", frames)
+    monkeypatch.setattr(video_scan.media, "probe", lambda path: SimpleNamespace(duration_s=10))
+
+    def ocr(frame):
+        return [("YOU DIED", 0.9)] if (frame == 255).all() else []
+
+    evidence = [make_event("death", 4, 5, event="witness")] if target == "audio_template" else None
+    events = video_scan.scan("fake.mkv", preset, ocr=ocr, template_hits=evidence)
+    red, = [event for event in events if event["detail"].get("event") == "red"]
+    assert (red["start_s"], red["end_s"]) == (1, 2)
+
+
+@pytest.mark.parametrize(("threshold", "gap", "starts"), [
+    (0.5, 2.0, [2, 5, 8]),
+    (0.65, 2.0, [2, 5]),
+    (0.5, 0.0, [1, 2, 3, 5, 8]),
+])
+def test_scene_cut_threshold_and_gap(monkeypatch, threshold, gap, starts):
+    preset = GamePreset.model_validate({"id": "test", "name": "Bản thử",
+                                        "scan": {"scene_cut_min": threshold, "scene_cut_min_gap_s": gap}})
+    frame = np.zeros((2, 2, 3), dtype=np.uint8)
+    angles = np.cumsum([0, 0.8, 1.0, 0.9, 1.0, 0.8])
+    histograms = iter(np.column_stack((np.cos(angles), np.sin(angles))))
+    monkeypatch.setattr(video_scan, "iter_frames", lambda *args: ((t, frame) for t in (0, 1, 2, 3, 5, 8)))
+    monkeypatch.setattr(video_scan, "_histogram", lambda *args: next(histograms))
+    monkeypatch.setattr(video_scan.media, "probe", lambda path: SimpleNamespace(duration_s=10))
+    events = video_scan.scan("fake.mkv", preset)
+    assert [(event["start_s"], event["peak_s"], event["end_s"]) for event in events] == [
+        (start, start, start + 0.5) for start in starts
+    ]
+    assert next(event["score"] for event in events if event["start_s"] == 2) == 0.678
 
 
 @pytest.mark.slow

@@ -74,6 +74,11 @@ class AudioTemplateDetector(_PresetModel):
         return value
 
 
+class Confirm(_PresetModel):
+    event: str
+    within_s: float = Field(default=3.0, ge=0)
+
+
 class EventSpec(_PresetModel):
     id: str
     kind: Literal["death", "spectate", "scare", "win", "custom"]
@@ -81,11 +86,14 @@ class EventSpec(_PresetModel):
     score: Unit = 0.8
     min_gap_s: float = Field(default=5.0, ge=0)
     detector: Annotated[OcrDetector | ColorDetector | AudioTemplateDetector, Field(discriminator="type")]
+    confirm: Confirm | None = None
 
 
 class ScanSettings(_PresetModel):
     fps: float = Field(default=2.0, gt=0)
     width: int = Field(default=640, gt=0)
+    scene_cut_min: Unit = 0.5
+    scene_cut_min_gap_s: float = Field(default=2.0, ge=0)
 
 
 class GamePreset(_PresetModel):
@@ -98,6 +106,15 @@ class GamePreset(_PresetModel):
     scan: ScanSettings = Field(default_factory=ScanSettings)
     events: list[EventSpec] = Field(default_factory=list)
     _directory: Path | None = PrivateAttr(default=None)
+
+    @field_validator("events")
+    @classmethod
+    def _check_confirmations(cls, events: list[EventSpec]) -> list[EventSpec]:
+        ids = {spec.id for spec in events}
+        for spec in events:
+            if spec.confirm is not None and (spec.confirm.event == spec.id or spec.confirm.event not in ids):
+                raise ValueError(f"{spec.id!r} phải tham chiếu một sự kiện xác nhận khác trong cùng preset")
+        return events
 
 
 def _read_preset(path: Path) -> GamePreset:

@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from typing import Any
 
 Event = dict[str, Any]
@@ -20,6 +21,11 @@ def make_event(kind: str, start_s: float, end_s: float, peak_s: float | None = N
         "role": role,
         "detail": {key: round(value, 3) if isinstance(value, float) else value for key, value in detail.items()},
     }
+
+
+def is_confirmed(hit: Event, witnesses: Iterable[Event], within_s: float) -> bool:
+    start, end = hit["start_s"] - within_s, hit["end_s"] + within_s
+    return any(other["start_s"] <= end + 1e-9 and other["end_s"] >= start - 1e-9 for other in witnesses)
 
 
 def merge_close(events: list[Event], gap_s: float) -> list[Event]:

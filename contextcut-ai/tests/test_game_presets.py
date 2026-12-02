@@ -17,7 +17,12 @@ def test_bundled_presets(tmp_path, monkeypatch):
     assert isinstance(preset.events[0].detector, OcrDetector)
     assert preset.events[0].detector.keywords == ["YOU DIED", "DEAD"]
     assert preset_dir(preset) == paths.REPO / "contextcut-ai" / "presets" / "games"
-    assert load_preset("Minecraft").id == "minecraft-create"
+    minecraft = load_preset("Minecraft")
+    assert (minecraft.id, minecraft.version, minecraft.scan.scene_cut_min) == ("minecraft-create", 2, 0.6)
+    text, color = minecraft.events
+    assert text.detector.every_s == 1
+    assert text.detector.keywords == ["YOU DIED", "RESPAWN", "TITLE SCREEN", "SLAIN BY"]
+    assert color.confirm.event == text.id and color.confirm.within_s == 3
     with pytest.raises(PresetError, match="content-warning, minecraft-create, too-deep-too-quit"):
         load_preset("không có")
 
@@ -58,3 +63,22 @@ def test_invalid_preset(tmp_path, monkeypatch, field, value, loc):
         load_preset("broken")
     assert path.name in str(caught.value)
     assert loc in str(caught.value)
+
+
+@pytest.mark.parametrize(("confirm", "loc"), [
+    ({"event": "missing"}, "events"),
+    ({"event": "red"}, "events"),
+    ({"event": "text", "within_s": -1}, "events.0.confirm.within_s"),
+])
+def test_invalid_confirmation(tmp_path, monkeypatch, confirm, loc):
+    monkeypatch.setenv("CONTEXTCUT_PRESETS_DIR", str(tmp_path))
+    events = [
+        {"id": "red", "kind": "death", "label": "Đỏ", "confirm": confirm,
+         "detector": {"type": "color", "rect": [0, 0, 1, 1]}},
+        {"id": "text", "kind": "death", "label": "Chữ",
+         "detector": {"type": "ocr", "rect": [0, 0, 1, 1], "keywords": ["YOU DIED"]}},
+    ]
+    (tmp_path / "broken.json").write_text(json.dumps({"id": "broken", "name": "Bản lỗi", "events": events}),
+                                          encoding="utf-8")
+    with pytest.raises(PresetError, match=rf"broken\.json \({loc}\)"):
+        load_preset("broken")

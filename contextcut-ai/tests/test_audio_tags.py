@@ -17,10 +17,10 @@ class FakeTagger:
 
     def predict(self, batch):
         self.calls.append(batch)
-        scores = np.array([[0.4, 0.1, 0.1, 0.9],
+        scores = np.array([[0.12, 0.1, 0.1, 0.9],
                            [0.3, 0.8, 0.1, 0.9],
-                           [0.2, 0.1, 0.1, 0.9],
-                           [0.2, 0.1, 0.5, 0.9]])
+                           [0.119, 0.1, 0.1, 0.9],
+                           [0.1, 0.1, 0.13, 0.9]])
         indices = [int(window[0]) for window in batch]
         return scores[indices]
 
@@ -33,7 +33,7 @@ def test_tag_events_merge_across_batches_and_pad_end():
     laugh, scream = tag_events(samples, "discord", tagger, batch=1, report=progress.append)
     assert progress == [0.25, 0.5, 0.75, 1.0]
     assert [(event["kind"], event["start_s"], event["end_s"], event["peak_s"], event["score"])
-            for event in (laugh, scream)] == [("laugh", 0, 3, 2, 0.8), ("scream", 3, 4.5, 4, 0.5)]
+            for event in (laugh, scream)] == [("laugh", 0, 3, 2, 0.8), ("scream", 3, 4.5, 4, 0.13)]
     assert laugh["detail"] == {"label": "Giggle"}
     assert scream["detail"] == {"label": "Children shouting"}
     assert scream["role"] == "discord"

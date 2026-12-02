@@ -17,7 +17,7 @@ LABELS = {
     "laugh": {"Laughter", "Giggle", "Snicker", "Belly laugh", "Chuckle, chortle", "Baby laughter"},
     "scream": {"Screaming", "Shout", "Yell", "Children shouting"},
 }
-DEFAULT_THRESHOLDS = {"laugh": 0.35, "scream": 0.35}
+DEFAULT_THRESHOLDS = {"laugh": 0.12, "scream": 0.12}
 
 
 class ModelMissing(RuntimeError):

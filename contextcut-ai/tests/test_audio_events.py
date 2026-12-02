@@ -23,7 +23,35 @@ def test_reaction_peak_and_steady_voice():
     assert event["role"] == "mic"
     assert event["peak_s"] == pytest.approx(5, abs=0.1)
     assert event["detail"]["over_db"] == pytest.approx(20, abs=1)
-    assert event["score"] == pytest.approx(event["detail"]["over_db"] / 24, abs=0.001)
+    assert event["score"] == min(1, event["detail"]["over_db"] / 18)
+
+
+def test_reactions_against_typical_speech():
+    db = np.tile(np.repeat([-20.0, -60.0], [60, 20]), 75)
+    assert reactions(db, 0.05, "mic") == []
+
+    db[2000:2010] = -8
+    db[3000:3002] = -8
+    event, = reactions(db, 0.05, "mic")
+    assert (event["start_s"], event["end_s"], event["peak_s"]) == (100, 100.5, 100)
+    assert event["score"] == pytest.approx(12 / 18, abs=0.001)
+    assert event["detail"] == {"db": -8, "over_db": 12}
+
+
+def test_reactions_adapt_to_speech_levels():
+    quiet = np.tile(np.repeat([-30.0, -60.0], [60, 20]), 30)
+    loud = np.tile(np.repeat([-15.0, -60.0], [60, 20]), 30)
+    assert reactions(np.r_[quiet, loud], 0.05, "mic") == []
+
+
+def test_reactions_fall_back_to_track_level_with_sparse_speech():
+    db = np.full(2400, -60.0)
+    assert reactions(db, 0.05, "mic") == []
+    db[2000:2010] = -8
+    assert reactions(db, 0.05, "mic") == []
+    db[:80] = -20
+    event, = reactions(db, 0.05, "mic")
+    assert event["start_s"] == 100 and event["detail"]["over_db"] == 12
 
 
 def test_digital_silence_and_shortest_track():

@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import math
 import subprocess
 from collections.abc import Callable, Iterator
 from pathlib import Path
@@ -57,20 +58,33 @@ def _runs(mask: np.ndarray) -> Iterator[tuple[int, int]]:
     return zip(edges[::2], edges[1::2], strict=True)
 
 
-def reactions(db: np.ndarray, hop_s: float, role: str, jump_db: float = 12.0, floor_db: float = -35.0,
-              baseline_s: float = 8.0, min_gap_s: float = 1.5) -> list[Event]:
-    from scipy.ndimage import median_filter
-
-    if not len(db):
+def reactions(db: np.ndarray, hop_s: float, role: str, jump_db: float = 9.0, floor_db: float = -35.0,
+              baseline_s: float = 60.0, percentile: float = 70.0, min_dur_s: float = 0.15,
+              min_gap_s: float = 1.5) -> list[Event]:
+    voiced = db >= floor_db
+    levels = db[voiced]
+    if len(levels) * hop_s < 2 - 1e-9:
         return []
-    baseline = median_filter(db, size=round(baseline_s / hop_s) | 1)
+
+    times = np.arange(len(db)) * hop_s
+    speech_times = times[voiced]
+    # Tính nền trên lưới một giây rồi nội suy về các khung âm lượng.
+    grid = np.arange(math.ceil(times[-1]) + 1)
+    starts = np.searchsorted(speech_times, grid - baseline_s / 2 - 1e-9)
+    ends = np.searchsorted(speech_times, grid + baseline_s / 2 + 1e-9, side="right")
+    track_level = np.percentile(levels, percentile)
+    grid_levels = [np.percentile(levels[start:end], percentile) if (end - start) * hop_s >= 2 - 1e-9 else track_level
+                   for start, end in zip(starts, ends, strict=True)]
+    baseline = np.interp(times, grid, grid_levels)
     over = db - baseline
     events = []
-    for start, end in _runs((over >= jump_db) & (db >= floor_db)):
+    for start, end in _runs((over >= jump_db) & voiced):
+        if (end - start) * hop_s < min_dur_s - 1e-9:
+            continue
         peak = start + int(np.argmax(db[start:end]))
         over_db = float(over[peak])
         events.append(make_event("reaction", start * hop_s, end * hop_s, peak * hop_s,
-                                 min(1.0, over_db / 24), role, db=float(db[peak]), over_db=over_db))
+                                 min(1.0, over_db / 18), role, db=float(db[peak]), over_db=over_db))
     return merge_close(events, min_gap_s)
 
 

@@ -7,6 +7,7 @@ from __future__ import annotations
 import math
 import subprocess
 import time
+from collections import defaultdict
 from collections.abc import Callable, Iterator
 from contextlib import closing
 from difflib import SequenceMatcher
@@ -17,9 +18,10 @@ import numpy as np
 
 from .. import media, paths
 from ..game_presets import ColorDetector, GamePreset, OcrDetector
-from .events import Event, make_event, merge_close
+from .events import Event, is_confirmed, make_event, merge_close
 
 Ocr = Callable[[np.ndarray], list[tuple[str, float]]]
+OcrBoxes = Callable[[np.ndarray], list[tuple[str, float, tuple[float, float, float, float]]]]
 
 
 def iter_frames(path: str | Path, fps: float, width: int,
@@ -137,31 +139,71 @@ def _normalize(text: str) -> str:
     return "".join(char for char in text.upper() if char.isalnum())
 
 
+def _matches_keyword(keyword: str, line: str, fuzzy: float) -> bool:
+    matcher = SequenceMatcher(None, keyword, line)
+    if matcher.ratio() >= fuzzy:
+        return True
+    size = len(keyword)
+    if size < 4:
+        return False
+    if keyword in line:
+        return True
+    # Cửa sổ DAD đạt 6/7 khi so với DEAD, dù nằm trong chữ QUANDADEN.
+    threshold = max(fuzzy, 0.86) if size == 4 else fuzzy
+    for width in range(size - 1, min(size + 1, len(line)) + 1):
+        for start in range(len(line) - width + 1):
+            matcher.set_seq2(line[start:start + width])
+            if matcher.ratio() >= threshold:
+                return True
+    return False
+
+
 def _ocr_match(lines: list[tuple[str, float]], keywords: list[str], fuzzy: float) -> tuple[str, float] | None:
     matches = []
     for text, confidence in lines:
         normalized = _normalize(text)
-        if normalized and any(SequenceMatcher(None, keyword, normalized).ratio() >= fuzzy for keyword in keywords):
+        if normalized and any(_matches_keyword(keyword, normalized, fuzzy) for keyword in keywords):
             matches.append((text, confidence))
     return max(matches, key=lambda match: match[1], default=None)
 
 
-@lru_cache(maxsize=1)
-def rapid_ocr() -> Ocr:
+def _rapid_ocr_engine(max_side: int):
     from rapidocr_onnxruntime import RapidOCR
 
-    engine = RapidOCR()
+    return RapidOCR(det_limit_type="max", det_limit_side_len=max_side)
+
+
+@lru_cache(maxsize=4)
+def rapid_ocr(max_side: int = 480) -> Ocr:
+    engine = _rapid_ocr_engine(max_side)
 
     def recognize(crop: np.ndarray) -> list[tuple[str, float]]:
         # RapidOCR nhận ndarray theo thứ tự BGR.
-        lines, _ = engine(np.ascontiguousarray(crop[..., ::-1]))
+        lines, _ = engine(np.ascontiguousarray(crop[..., ::-1]), use_cls=False)
         return [(text, float(confidence)) for _, text, confidence in lines or []]
 
     return recognize
 
 
+@lru_cache(maxsize=4)
+def rapid_ocr_boxes(max_side: int = 960) -> OcrBoxes:
+    engine = _rapid_ocr_engine(max_side)
+
+    def recognize(frame: np.ndarray) -> list[tuple[str, float, tuple[float, float, float, float]]]:
+        lines, _ = engine(np.ascontiguousarray(frame[..., ::-1]), use_cls=False)
+        boxes = []
+        for points, text, confidence in lines or []:
+            xs, ys = zip(*points, strict=True)
+            box = (float(min(xs)), float(min(ys)), float(max(xs)), float(max(ys)))
+            boxes.append((text, float(confidence), box))
+        return boxes
+
+    return recognize
+
+
 def scan(path: str | Path, preset: GamePreset, report: Callable[[float], None] | None = None,
-         ocr: Ocr | None = None, fps: float | None = None, width: int | None = None) -> list[Event]:
+         ocr: Ocr | None = None, fps: float | None = None, width: int | None = None,
+         *, template_hits: list[Event] | None = None) -> list[Event]:
     fps = preset.scan.fps if fps is None else fps
     width = preset.scan.width if width is None else width
     duration = media.probe(path).duration_s
@@ -172,6 +214,8 @@ def scan(path: str | Path, preset: GamePreset, report: Callable[[float], None] |
     color_starts: dict[int, float] = {}
     next_ocr = dict.fromkeys((i for i, _, _ in text), 0.0)
     previous_hist = None
+    last_cut_stamp = -math.inf
+    best_cut_distance = 0.0
     last_report = -math.inf
     events = []
     end = 0.0
@@ -201,8 +245,14 @@ def scan(path: str | Path, preset: GamePreset, report: Callable[[float], None] |
             hist = _histogram(hue, saturation, value)
             if previous_hist is not None:
                 distance = math.sqrt(max(0.0, 1.0 - float(hist @ previous_hist)))
-                if distance >= 0.5:
-                    events.append(make_event("scene_cut", stamp, clip_end(end), score=distance))
+                if distance >= preset.scan.scene_cut_min:
+                    if stamp - last_cut_stamp >= preset.scan.scene_cut_min_gap_s - 1e-9:
+                        events.append(make_event("scene_cut", stamp, clip_end(end), score=distance))
+                        best_cut_distance = distance
+                    elif distance > best_cut_distance:
+                        events[-1] = make_event("scene_cut", stamp, clip_end(end), score=distance)
+                        best_cut_distance = distance
+                    last_cut_stamp = stamp
             previous_hist = hist
 
             for index, detector in color:
@@ -231,6 +281,15 @@ def scan(path: str | Path, preset: GamePreset, report: Callable[[float], None] |
 
     for index, detector in color:
         finish_color(index, detector, end)
+
+    witnesses: dict[str, list[Event]] = defaultdict(list)
+    for hit in template_hits or []:
+        witnesses[hit["detail"]["event"]].append(hit)
     for spec, detected in zip(preset.events, hits, strict=True):
+        witnesses[spec.id].extend(detected)
+    for spec, detected in zip(preset.events, hits, strict=True):
+        if spec.confirm is not None:
+            nearby = witnesses[spec.confirm.event]
+            detected = [hit for hit in detected if is_confirmed(hit, nearby, spec.confirm.within_s)]
         events.extend(merge_close(detected, spec.min_gap_s))
     return sorted(events, key=lambda event: event["start_s"])

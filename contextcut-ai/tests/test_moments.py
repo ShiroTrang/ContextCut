@@ -54,7 +54,7 @@ def detectors(tmp_path, monkeypatch):
         calls.append(("template", event_id))
         return [make_event(kind, 11, 12, role=role, event=event_id)]
 
-    def video(path, selected, *, report):
+    def video(path, selected, *, report, template_hits=None):
         calls.append(("video", selected.id, selected.version))
         assert all(spec.detector.type != "audio_template" for spec in selected.events)
         report(0.5)
@@ -138,6 +138,37 @@ def test_template_specs_and_file_have_separate_cache(detectors):
     assert run(params)["stages_run"] == ["templates", "video"]
 
 
+def test_template_confirmation_and_video_cache_dependency(detectors, monkeypatch):
+    params, preset, _ = detectors
+    add_template(preset)
+    primary, = preset.events
+    primary.confirm = game_presets.Confirm(event="witness", within_s=1)
+    witness = primary.model_copy(update={"id": "witness", "confirm": game_presets.Confirm(event="text")})
+    text = game_presets.EventSpec.model_validate({
+        "id": "text", "kind": "scare", "label": "Chữ", "confirm": {"event": "hù"},
+        "detector": {"type": "ocr", "rect": [0, 0, 1, 1], "keywords": ["RUN"]},
+    })
+    preset.events.extend([witness, text])
+
+    def match(*args, event_id, **kwargs):
+        starts = (4, 10) if event_id == "hù" else (6,)
+        return [make_event("scare", t, t + 1, event=event_id) for t in starts]
+
+    def scan(path, preset, *, report, template_hits):
+        assert [(event["detail"]["event"], event["start_s"]) for event in template_hits] == [("hù", 4), ("witness", 6)]
+        return []
+
+    monkeypatch.setattr(audio_match, "template_events", match)
+    monkeypatch.setattr(video_scan, "scan", scan)
+    result = run(params)
+    assert result["counts"]["scare"] == 2
+    skipped, = result["skipped"]
+    assert skipped["detector"] == "audio_template" and "witness" in skipped["reason"] and "text" in skipped["reason"]
+    assert run(params)["stages_run"] == []
+    (game_presets.preset_dir(preset) / "mẫu thử.wav").write_bytes(b"edited")
+    assert run(params)["stages_run"] == ["templates", "video"]
+
+
 def test_cancel_in_video_preserves_completed_stages(detectors, monkeypatch):
     params, _, calls = detectors
     clock = [0.0]
@@ -145,7 +176,7 @@ def test_cancel_in_video_preserves_completed_stages(detectors, monkeypatch):
     original = video_scan.scan
     monkeypatch.setattr(moments_job, "time", SimpleNamespace(monotonic=lambda: clock[0]))
 
-    def video(path, preset, *, report):
+    def video(path, preset, *, report, template_hits=None):
         for t in (0.1, 0.9, 1.0, 1.2, 2.1):
             clock[0] = t
             report(t / 3)

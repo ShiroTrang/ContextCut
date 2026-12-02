@@ -7,15 +7,15 @@ from __future__ import annotations
 import hashlib
 import json
 import time
-from collections import Counter
+from collections import Counter, defaultdict
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
 from .. import game_presets, media, moments
-from .events import Event
+from .events import Event, is_confirmed
 
-STAGE_VERSION = {"audio": 1, "tags": 1, "templates": 1, "video": 1}
+STAGE_VERSION = {"audio": 2, "tags": 2, "templates": 1, "video": 2}
 STAGE_WEIGHT = {"audio": 0.15, "tags": 0.25, "templates": 0.1, "video": 0.5}
 SKIP_DETECTOR = {"tags": "tags", "templates": "audio_template", "video": "video"}
 SPEECH_ROLES = {"mic", "discord", "mix"}
@@ -81,9 +81,19 @@ def _templates(path: str, tracks: list[Track], specs: list[tuple[game_presets.Ev
     from . import audio_events, audio_match
 
     events, skipped = [], []
+    template_ids = {spec.id for spec, _ in specs}
+    confirmations: dict[str, game_presets.Confirm] = {}
+    witnesses: dict[str, list[Event]] = defaultdict(list)
     roles = {role for _, role in tracks}
     for spec, template_path in specs:
         detector = spec.detector
+        if spec.confirm is not None:
+            if spec.confirm.event in template_ids:
+                confirmations[spec.id] = spec.confirm
+            else:
+                skipped.append({"detector": "audio_template",
+                                "reason": f"Bỏ qua xác nhận cho mẫu {spec.id!r} vì {spec.confirm.event!r} "
+                                          "không phải mẫu âm thanh."})
         if detector.role not in roles:
             skipped.append({"detector": "audio_template",
                             "reason": f"Bỏ qua mẫu {spec.id!r} vì bản ghi thiếu track vai trò {detector.role!r}."})
@@ -105,9 +115,15 @@ def _templates(path: str, tracks: list[Track], specs: list[tuple[game_presets.Ev
             for hit in hits:
                 hit["detail"]["label"] = spec.label
                 hit["score"] = round(hit["score"] * spec.score, 3)
+            witnesses[spec.id].extend(hits)
             events.extend(hits)
         del samples
-    return events, skipped
+    kept = []
+    for hit in events:
+        confirm = confirmations.get(hit["detail"]["event"])
+        if confirm is None or is_confirmed(hit, witnesses[confirm.event], confirm.within_s):
+            kept.append(hit)
+    return kept, skipped
 
 
 def run(params: dict[str, Any], report: Callable[..., None]) -> dict[str, Any]:
@@ -134,6 +150,9 @@ def run(params: dict[str, Any], report: Callable[..., None]) -> dict[str, Any]:
     game_tracks = [track for track in tracks if track[1] in template_roles]
     video_preset = preset.model_copy(update={"events": [spec for spec in preset.events
                                                        if spec.detector.type != "audio_template"]})
+    template_ids = {spec.id for spec, _ in templates}
+    video_needs_templates = any(spec.confirm is not None and spec.confirm.event in template_ids
+                                for spec in video_preset.events)
     hashes = {
         "audio": _params_hash("audio", tracks=speech, sample_rate=SAMPLE_RATE, hop_s=HOP_S),
         "tags": _params_hash("tags", tracks=speech, sample_rate=SAMPLE_RATE, model=audio_tags.MODEL_ID,
@@ -143,9 +162,10 @@ def run(params: dict[str, Any], report: Callable[..., None]) -> dict[str, Any]:
                                   specs=[{"spec": spec.model_dump(mode="json"), "path": str(p),
                                           "hash": media.fast_hash(p) if game_tracks and p.is_file() else None}
                                          for spec, p in templates]),
-        "video": _params_hash("video", preset=[preset.id, preset.version], scan=preset.scan.model_dump(mode="json"),
-                              specs=[spec.model_dump(mode="json") for spec in video_preset.events]),
     }
+    hashes["video"] = _params_hash("video", preset=[preset.id, preset.version], scan=preset.scan.model_dump(mode="json"),
+                                  specs=[spec.model_dump(mode="json") for spec in video_preset.events],
+                                  templates=hashes["templates"] if video_needs_templates else None)
     # Gỡ kết quả cũ khi tham số đổi, để truy vấn trong lúc chạy thấy đúng các giai đoạn còn dùng được.
     invalid = {stage for stage, state in data["stages"].items()
                if state["params_hash"] != hashes.get(stage)}
@@ -188,7 +208,10 @@ def run(params: dict[str, Any], report: Callable[..., None]) -> dict[str, Any]:
         elif stage == "templates":
             events, skipped = _templates(path, game_tracks, templates, progress)
         elif probe.video is not None:
-            events = video_scan.scan(path, video_preset, report=progress)
+            template_hits = None
+            if video_needs_templates:
+                template_hits = [event for event in data["events"] if event["stage"] == "templates"]
+            events = video_scan.scan(path, video_preset, report=progress, template_hits=template_hits)
         else:
             events = []
             skipped = [{"detector": "video", "reason": "Bản ghi không có hình để quét."}]
