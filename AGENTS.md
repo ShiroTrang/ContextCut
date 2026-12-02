@@ -90,7 +90,7 @@ Mỗi giai đoạn chạy trong **một session mới**: đọc ghi chú bàn gi
 | P0 | Nền: repo, build một lệnh, đổi tên tối thiểu, fix Waves | Xong 21/10/2026 (`docs/handoff/P0.md`) |
 | P1 | Cầu nối: AiBridgeServer, JSON-RPC, ops cơ bản, MCP server Python | **Xong** 22/10/2026: P1a cầu nối C++ (`docs/handoff/P1a.md`), P1b MCP server + guide (`docs/handoff/P1b.md`), P1c op sửa timeline, một bước undo mỗi đợt, cổng P1 qua với Claude Code (`docs/handoff/P1c.md`, có tóm tắt P1) |
 | P2 | Phụ đề chuẩn timing, vision, xuất, `zoom` | **Xong** 22/10/2026 trừ một cổng: P2a phiên âm + phụ đề (`docs/handoff/P2a.md`; **đo timing < 100 ms còn chờ mốc tay của Nhan**), P2b xem hình + `zoom` (`docs/handoff/P2b.md`), P2c `export` (xác nhận trong app, NVENC → x264, ffprobe) + `open_project`, review cả P2 (`docs/handoff/P2c.md`, có tóm tắt P2) |
-| P3 | Dàn ý, `find_moments`, `detect_beats`, `beat_montage` | **Đang làm** (`docs/plans/P3.md`): P3a lớp máy dò khoảnh khắc (`docs/handoff/P3a.md`), P3c phách + montage (`docs/handoff/P3c.md`), P3d dàn ý + dock (`docs/handoff/P3d.md`) xong; còn P3b chỉnh preset trên bản ghi thật, P3e validator + guide + cổng |
+| P3 | Dàn ý, `find_moments`, `detect_beats`, `beat_montage` | **Đang làm** (`docs/plans/P3.md`): P3a lớp máy dò khoảnh khắc (`docs/handoff/P3a.md`), P3c phách + montage (`docs/handoff/P3c.md`), P3d dàn ý + dock (`docs/handoff/P3d.md`), P3b chỉnh preset trên bản ghi thật (`docs/handoff/P3b.md`, số đo `docs/measurements/P3-moments.md`) xong; P3e validator + guide đã commit, còn cổng |
 | P4 | Multi-POV, placeholder, sync | Chưa |
 | P5 | Giao diện Dễ, dock Hoạt động AI, zip portable, logo | Chưa |
 | P6 | Hiệu ứng, thư viện meme/SFX | Chưa |
