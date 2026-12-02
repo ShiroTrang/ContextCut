@@ -40,7 +40,8 @@ def test_submit_runs_worker_to_done():
 
 
 def test_second_gpu_job_waits():
-    a = jobs.submit("sleep", {"seconds": 1.0})
+    # a đủ dài để worker của b kịp khởi động và thấy khoá GPU cả khi máy đang bận.
+    a = jobs.submit("sleep", {"seconds": 3.0})
     wait_for(a["id"], {"running"})
     b = jobs.submit("sleep", {"seconds": 1.0})
     seen: list[dict] = []

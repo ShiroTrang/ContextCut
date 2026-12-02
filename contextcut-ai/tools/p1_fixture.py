@@ -18,6 +18,7 @@ import os
 import shutil
 import subprocess
 import sys
+import xml.etree.ElementTree as ET
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
@@ -55,7 +56,15 @@ def main() -> int:
     if not ffmpeg.exists():
         print(f"không thấy {ffmpeg} (đặt CONTEXTCUT_MSYS2)", file=sys.stderr)
         return 2
-    shutil.copyfile(DATASET / "clip-ids.kdenlive", out / "p1-gate.kdenlive")
+    project = ET.parse(DATASET / "clip-ids.kdenlive")
+    # A2 là track nhạc mặc định của add_music, tách khỏi tiếng nguồn đi cùng V1.
+    music_track = project.find("./tractor[@id='tractor0']")
+    assert music_track is not None
+    name = ET.Element("property", {"name": "kdenlive:track_name"})
+    name.text = "Music"
+    name.tail = music_track.text
+    music_track.insert(0, name)
+    project.write(out / "p1-gate.kdenlive", encoding="utf-8", xml_declaration=True)
     for name in ("blue.mpg", "green.mpg", "red.mpg", "yellow.mpg", "stereo.flac"):
         shutil.copyfile(DATASET / name, out / name)
     make_obs(ffmpeg, out / OBS_NAME)

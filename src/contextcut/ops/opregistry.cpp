@@ -52,6 +52,8 @@ QList<OpSpec> buildSpecs()
                           1000};
     ParamSpec gain{QStringLiteral("gain_db"), ParamType::Number, false, QStringLiteral("Music volume change in dB, -60..20 (default 0)"), -60, 20};
     gain.defaultValue = 0;
+    ParamSpec clipGain = gain;
+    clipGain.description = QStringLiteral("Volume change for the inserted audio clip in dB, -60..20 (default 0)");
     ParamSpec musicIn = frame(QStringLiteral("in_f"), false, QStringLiteral("First source frame used (default 0)"));
     musicIn.defaultValue = 0;
     ParamSpec uppercase{QStringLiteral("uppercase"), ParamType::Bool, false, QStringLiteral("Write the whole line in capitals (default false)")};
@@ -100,7 +102,7 @@ QList<OpSpec> buildSpecs()
           track(QStringLiteral("track"), true, QStringLiteral("Video track (picture, plus audio below) or audio track (audio only)")),
           frame(QStringLiteral("at_f"), true, QStringLiteral("Timeline start frame")),
           track(QStringLiteral("audio_track"), false, QStringLiteral("Audio track for the sound; default: the audio track paired with track")),
-          audioStream, audio, reason}},
+          audioStream, audio, clipGain, reason}},
         {QStringLiteral("add_music"),
          QStringLiteral("Place the audio of a source (music, SFX) at at_f on the music track, optionally with a volume change"),
          {source, frame(QStringLiteral("at_f"), true, QStringLiteral("Timeline start frame")), musicIn,

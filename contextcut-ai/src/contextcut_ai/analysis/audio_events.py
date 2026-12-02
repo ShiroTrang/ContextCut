@@ -15,11 +15,12 @@ from ..media import NO_WINDOW
 from .events import Event, make_event, merge_close
 
 
-def read_audio(path: str | Path, stream_index: int, sr: int = 16000,
+def read_audio(path: str | Path, stream_index: int | None, sr: int = 16000,
                *, heartbeat: Callable[[], None] | None = None) -> np.ndarray:
-    """Đọc stream theo chỉ số tuyệt đối của ffprobe, trả mẫu mono float32."""
+    """Đọc stream theo chỉ số tuyệt đối của ffprobe (None: stream tiếng đầu tiên), trả mẫu mono float32."""
+    stream = "0:a:0" if stream_index is None else f"0:{stream_index}"
     cmd = [paths.find_tool("ffmpeg"), "-hide_banner", "-loglevel", "error", "-nostdin", "-i", str(path),
-           "-map", f"0:{stream_index}", "-vn", "-f", "f32le", "-ac", "1", "-ar", str(sr), "-"]
+           "-map", stream, "-vn", "-f", "f32le", "-ac", "1", "-ar", str(sr), "-"]
     with subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, creationflags=NO_WINDOW) as process:
         try:
             while True:

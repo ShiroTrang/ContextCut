@@ -256,48 +256,12 @@ bool move(const std::shared_ptr<TimelineItemModel> &timeline, const Op &op, Fun 
     return true;
 }
 
-bool insertClip(const std::shared_ptr<TimelineItemModel> &timeline, const Op &op, Fun &undo, Fun &redo, OpOutcome &outcome)
+bool applyVolume(const std::shared_ptr<TimelineItemModel> &timeline, int clip, double gain, Fun &undo, Fun &redo, OpOutcome &outcome)
 {
-    const QString binId = op.string(QStringLiteral("source"));
-    const int in = op.frame(QStringLiteral("in_f"));
-    const int at = op.frame(QStringLiteral("at_f"));
-    const bool audioOnly = timeline->isAudioTrack(op.track);
-    int main = -1;
-    if (!placeClip(timeline, binId, in, op.outF, audioOnly ? PlaylistState::AudioOnly : PlaylistState::VideoOnly, audioOnly ? op.audioStream : -1, op.track,
-                   at, undo, redo, main)) {
-        return fail(outcome, QStringLiteral("at_f"), QStringLiteral("Kdenlive could not place \"%1\" on %2").arg(binId, timeline->getTrackTagById(op.track)));
-    }
-    outcome.created << main;
-    if (audioOnly || op.audioTrack < 0) {
-        return true;
-    }
-    int audio = -1;
-    if (!placeClip(timeline, binId, in, op.outF, PlaylistState::AudioOnly, op.audioStream, op.audioTrack, at, undo, redo, audio)) {
-        return fail(outcome, QStringLiteral("audio_track"),
-                    QStringLiteral("Kdenlive could not place the audio of \"%1\" on %2").arg(binId, timeline->getTrackTagById(op.audioTrack)));
-    }
-    outcome.created << audio;
-    if (!step(undo, redo, [&](Fun &u, Fun &r) { return timeline->requestClipsGroup({main, audio}, u, r, GroupType::AVSplit) >= 0; })) {
-        return fail(outcome, QStringLiteral("audio_track"), QStringLiteral("Kdenlive could not link the picture and audio clips"));
-    }
-    return true;
-}
-
-bool addMusic(const std::shared_ptr<TimelineItemModel> &timeline, const Op &op, Fun &undo, Fun &redo, OpOutcome &outcome)
-{
-    const QString binId = op.string(QStringLiteral("source"));
-    int clip = -1;
-    if (!placeClip(timeline, binId, op.frame(QStringLiteral("in_f")), op.outF, PlaylistState::AudioOnly, op.audioStream, op.track,
-                   op.frame(QStringLiteral("at_f")), undo, redo, clip)) {
-        return fail(outcome, QStringLiteral("at_f"), QStringLiteral("Kdenlive could not place \"%1\" on %2").arg(binId, timeline->getTrackTagById(op.track)));
-    }
-    outcome.created << clip;
-    const double gain = op.number(QStringLiteral("gain_db"));
     if (gain == 0) {
         return true;
     }
-    // Kdenlive's "Volume" effect (data/effects/volume.xml, level in dB), added the way pasted effects are. "level" is keyframable,
-    // so it must be an MLT animation string: one keyframe at the clip's first frame (a bare number would be read as empty)
+    // Hiệu ứng Volume (data/effects/volume.xml) dùng chuỗi animation MLT cho level, với một keyframe ở đầu clip.
     QDomDocument doc;
     QDomElement effects = doc.createElement(QStringLiteral("effects"));
     effects.setAttribute(QStringLiteral("parentIn"), timeline->getClipIn(clip));
@@ -311,9 +275,55 @@ bool addMusic(const std::shared_ptr<TimelineItemModel> &timeline, const Op &op, 
     doc.appendChild(effects);
     const auto stack = timeline->getClipEffectStackModel(clip);
     if (!stack || !step(undo, redo, [&](Fun &u, Fun &r) { return stack->copyXmlEffectWithUndo(effects, u, r); })) {
-        return fail(outcome, QStringLiteral("gain_db"), QStringLiteral("Kdenlive could not add the Volume effect"));
+        return fail(outcome, QStringLiteral("gain_db"), QStringLiteral("Kdenlive không thêm được hiệu ứng Volume"));
     }
     return true;
+}
+
+bool insertClip(const std::shared_ptr<TimelineItemModel> &timeline, const Op &op, Fun &undo, Fun &redo, OpOutcome &outcome)
+{
+    const QString binId = op.string(QStringLiteral("source"));
+    const int in = op.frame(QStringLiteral("in_f"));
+    const int at = op.frame(QStringLiteral("at_f"));
+    const bool audioOnly = timeline->isAudioTrack(op.track);
+    int main = -1;
+    if (!placeClip(timeline, binId, in, op.outF, audioOnly ? PlaylistState::AudioOnly : PlaylistState::VideoOnly, audioOnly ? op.audioStream : -1, op.track,
+                   at, undo, redo, main)) {
+        return fail(outcome, QStringLiteral("at_f"), QStringLiteral("Kdenlive could not place \"%1\" on %2").arg(binId, timeline->getTrackTagById(op.track)));
+    }
+    outcome.created << main;
+    const double gain = op.number(QStringLiteral("gain_db"));
+    if (audioOnly) {
+        return applyVolume(timeline, main, gain, undo, redo, outcome);
+    }
+    if (op.audioTrack < 0) {
+        if (gain != 0) {
+            outcome.warnings << OpIssue{op.index, QStringLiteral("gain_db"), QStringLiteral("Bỏ qua gain_db vì không có clip tiếng")};
+        }
+        return true;
+    }
+    int audio = -1;
+    if (!placeClip(timeline, binId, in, op.outF, PlaylistState::AudioOnly, op.audioStream, op.audioTrack, at, undo, redo, audio)) {
+        return fail(outcome, QStringLiteral("audio_track"),
+                    QStringLiteral("Kdenlive could not place the audio of \"%1\" on %2").arg(binId, timeline->getTrackTagById(op.audioTrack)));
+    }
+    outcome.created << audio;
+    if (!step(undo, redo, [&](Fun &u, Fun &r) { return timeline->requestClipsGroup({main, audio}, u, r, GroupType::AVSplit) >= 0; })) {
+        return fail(outcome, QStringLiteral("audio_track"), QStringLiteral("Kdenlive could not link the picture and audio clips"));
+    }
+    return applyVolume(timeline, audio, gain, undo, redo, outcome);
+}
+
+bool addMusic(const std::shared_ptr<TimelineItemModel> &timeline, const Op &op, Fun &undo, Fun &redo, OpOutcome &outcome)
+{
+    const QString binId = op.string(QStringLiteral("source"));
+    int clip = -1;
+    if (!placeClip(timeline, binId, op.frame(QStringLiteral("in_f")), op.outF, PlaylistState::AudioOnly, op.audioStream, op.track,
+                   op.frame(QStringLiteral("at_f")), undo, redo, clip)) {
+        return fail(outcome, QStringLiteral("at_f"), QStringLiteral("Kdenlive could not place \"%1\" on %2").arg(binId, timeline->getTrackTagById(op.track)));
+    }
+    outcome.created << clip;
+    return applyVolume(timeline, clip, op.number(QStringLiteral("gain_db")), undo, redo, outcome);
 }
 
 bool addText(const std::shared_ptr<TimelineItemModel> &timeline, const Op &op, TitleStyle style, const QString &text, Fun &undo, Fun &redo,

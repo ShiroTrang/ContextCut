@@ -185,7 +185,10 @@ Client không hiện ảnh thì mở file theo đường dẫn trong phần ch�
 | `export` | Xuất MP4 (YouTube 1080p60 hoặc theo project) sau khi người dùng bấm Xuất trong app; kiểm ffprobe | **bây giờ** |
 | `open_project` | Mở project `.kdenlive` khác (app hỏi lưu project đang sửa) | **bây giờ** |
 | `get_context` | Lời thoại + sự kiện gộp theo thời gian | P3 |
-| `detect_beats`, `beat_montage`, `get_outline`, `save_outline`, `list_assets` | Beat, dàn ý, thư viện nhạc/SFX/meme | P3 |
+| `get_outline`, `save_outline` | Dàn ý chung với dock "Dàn ý AI": Nhan duyệt từng đoạn; gửi lại `rev` vừa đọc | **bây giờ** |
+| `list_assets` | Thư viện nhạc/SFX/meme của máy (id, giấy phép, tag) | **bây giờ** |
+| `detect_beats` | Dò phách (job nền, cache theo file nhạc) | **bây giờ** |
+| `beat_montage` | Xếp khoảnh khắc lên phách, cắt đúng phách ±1 frame; `preview` trước, áp dụng một bước undo | **bây giờ** |
 | `register_pov`, `sync_pov`, `pov_placeholder`, `pov_switch` | Nhiều POV | P4 |
 
 Tool chưa có thì không gọi được. Người dùng cần thì nói rõ là chưa có, rồi đề xuất cách tạm (người dùng làm tay theo mốc frame).

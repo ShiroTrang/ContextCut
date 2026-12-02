@@ -37,6 +37,7 @@ KINDS: dict[str, tuple[str, bool]] = {
     "sleep": ("contextcut_ai.analysis.worker:sleep_kind", True),
     "transcribe": ("contextcut_ai.analysis.transcribe:run", True),
     "analyze_moments": ("contextcut_ai.analysis.moments_job:run", True),
+    "detect_beats": ("contextcut_ai.analysis.beats:run", False),
     "render_frames": ("contextcut_ai.render:run_frames", False),  # melt giải mã bằng CPU
     # chờ người dùng xác nhận trước; chỉ lần mã hoá NVENC tự lấy khoá GPU
     "export": ("contextcut_ai.exporter:run", False),

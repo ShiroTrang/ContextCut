@@ -25,12 +25,12 @@ from mcp.server.mcpserver.exceptions import ToolError
 from mcp.server.mcpserver.resources import TextResource
 from mcp.server.mcpserver.utilities.types import Image
 from mcp.types import ToolAnnotations
-from pydantic import Field
+from pydantic import Field, ValidationError
 
-from . import __version__, captions, exporter, game_presets, guide, jobs, media, moments
+from . import __version__, assets, captions, exporter, game_presets, guide, jobs, media, moments, montage
 from . import outline as outline_file
 from . import paths, trackmap, transcript, vision
-from .analysis import asr
+from .analysis import asr, beats
 from .bridge_client import BridgeClient
 from .errors import BridgeError, RpcError, agent_message
 
@@ -45,7 +45,7 @@ OPS_SUMMARY = (
     "Op (frame nguyên, khoảng nửa mở, mọi op nhận reason): "
     "cut_range{start_f,end_f} cắt bỏ khoảng trên mọi track không khoá và kéo phần sau lên; "
     "split{clip_id,at_f}; trim{clip_id,start_f?,end_f?} mép mới trên timeline; move{clip_id,at_f,track?}; "
-    "insert_clip{source,in_f,out_f,track,at_f,audio_track?,audio_stream?,audio?} vào chỗ trống; "
+    "insert_clip{source,in_f,out_f,track,at_f,audio_track?,audio_stream?,audio?,gain_db?} vào chỗ trống; "
     "add_music{source,at_f,in_f?,out_f?,track?,gain_db?}; "
     "title_card{text,start_f,end_f,track?,style=black|dim} thẻ chữ toàn màn hình; "
     "caption{text,start_f,end_f,speaker?,track?,style=bottom|top|pop}; "
@@ -121,9 +121,9 @@ def build_server(bridge: BridgeClient | None = None) -> MCPServer:
     def present(**params: Any) -> dict[str, Any]:
         return {k: v for k, v in params.items() if v is not None}
 
-    async def bridge_call(method: str, params: dict[str, Any] | None = None) -> dict[str, Any]:
+    async def bridge_call(method: str, params: dict[str, Any] | None = None, *, resend: bool = True) -> dict[str, Any]:
         try:
-            return await bridge.call(method, params)
+            return await bridge.call(method, params, resend=resend)
         except (BridgeError, RpcError) as e:
             raise ToolError(agent_message(e)) from e
 
@@ -224,13 +224,32 @@ def build_server(bridge: BridgeClient | None = None) -> MCPServer:
             out.append(op)
         return out, snapped
 
-    async def source_paths() -> list[str]:
+    async def all_sources() -> list[dict[str, Any]]:
         out, cursor = [], None
         while True:
             page = await bridge_call("list_sources", present(limit=500, cursor=cursor))
-            out += [src["path"] for src in page["sources"] if src.get("path")]
+            out += page["sources"]
             if not (cursor := page.get("next_cursor")):
                 return out
+
+    async def source_paths() -> list[str]:
+        return [src["path"] for src in await all_sources() if src.get("path")]
+
+    def bin_by_path(sources: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
+        return {assets.path_key(src["path"]): src for src in sources if src.get("path")}
+
+    def bin_duration(src: dict[str, Any]) -> int:
+        if src.get("ready") is False or src.get("duration_f") is None:
+            raise ToolError(f"Nguồn {src['id']} chưa có độ dài. Đợi app nạp xong rồi gọi lại.")
+        return src["duration_f"]
+
+    async def beat_cache(path: Path) -> dict | None:
+        try:
+            if not path.is_file():
+                raise FileNotFoundError(path)
+            return await asyncio.to_thread(beats.load, path)
+        except OSError as exc:
+            raise ToolError(f"Không đọc được file nhạc hoặc cache phách của {path}: {exc}") from exc
 
     async def find_recording(rec_id: str) -> dict[str, Any]:
         cursor = None
@@ -403,6 +422,220 @@ def build_server(bridge: BridgeClient | None = None) -> MCPServer:
         """Mọi clip trong bin (bản ghi, nhạc, SFX, ảnh, title…): id dùng làm source cho insert_clip/add_music, tên,
         loại, đường dẫn, độ dài theo frame project (null nếu không giới hạn), có hình/tiếng, đã nạp xong chưa."""
         return await call("list_sources", present(limit=limit, cursor=cursor))
+
+    @read_tool
+    async def list_assets(
+        kind: Annotated[assets.AssetKind | None, Field(description="Lọc loại music, sfx hoặc meme")] = None,
+        tags: Annotated[list[str] | None, Field(description="Asset phải có đủ các thẻ này")] = None,
+    ) -> str:
+        """Liệt kê asset trong thư viện, tình trạng file, giấy phép và id nguồn nếu đã có trong bin."""
+        try:
+            entries = [asset for asset in assets.load() if (kind is None or asset.kind == kind)
+                       and set(tags or ()).issubset(asset.tags)]
+        except assets.AssetError as exc:
+            raise ToolError(str(exc)) from exc
+        sources = bin_by_path(await all_sources()) if entries else {}
+        result = []
+        for asset in entries:
+            path = assets.abs_path(asset)
+            src = sources.get(assets.path_key(path))
+            result.append(asset.model_dump() | {"abs_path": path.as_posix(), "missing": not path.is_file(),
+                                               "unverified": not asset.license or not asset.source_url,
+                                               "in_bin": src is not None, "source": src["id"] if src else None})
+        return compact({"assets": result})
+
+    @tool(PROJECT_DATA)
+    async def detect_beats(
+        asset: Annotated[str | None, Field(min_length=1, description="Id nhạc trong thư viện (list_assets)")] = None,
+        path: Annotated[str | None, Field(min_length=1, description="Đường dẫn file nhạc")] = None,
+        source: Annotated[str | None, Field(min_length=1, description="Id nguồn trong bin (list_sources)")] = None,
+        force: Annotated[bool, Field(description="Dò lại kể cả khi đã có cache")] = False,
+    ) -> str:
+        """Dò phách và phách đầu ô nhịp. Chọn đúng một trong asset, path, source. Trả tóm tắt cache hoặc job_id."""
+        if sum(value is not None for value in (asset, path, source)) != 1:
+            raise ToolError("Chọn đúng một trong asset, path và source.")
+        if asset is not None:
+            try:
+                audio_path = assets.abs_path(assets.find(asset))
+            except assets.AssetError as exc:
+                raise ToolError(str(exc)) from exc
+        elif source is not None:
+            src = next((item for item in await all_sources() if item["id"] == source), None)
+            if src is None or not src.get("path"):
+                raise ToolError(f"Không tìm thấy file của nguồn {source!r} trong bin.")
+            audio_path = Path(src["path"]).resolve()
+        else:
+            audio_path = Path(path).expanduser().resolve()
+        if force:
+            if not audio_path.is_file():
+                raise ToolError(f"Không tìm thấy file nhạc {audio_path}.")
+        elif (cached := await beat_cache(audio_path)) is not None:
+            return compact(beats.summary(cached))
+        if importlib.util.find_spec("librosa") is None:
+            raise ToolError("Chưa cài thư viện dò phách. Chạy uv sync --directory contextcut-ai --extra moments "
+                            "và giữ các --extra đã cài trước đó.")
+        job = jobs.submit("detect_beats", {"path": audio_path.as_posix()})
+        return compact({"job_id": job["id"], "status": job["status"],
+                        "next": "Gọi get_job(job_id, wait_s=50), rồi gọi lại detect_beats với force=false."})
+
+    @tool(ADDITIVE)
+    async def beat_montage(
+        moments: Annotated[list[dict], Field(min_length=1, max_length=199,
+                                            description="Các khoảnh khắc theo thứ tự, mỗi mục có source (hoặc recording), "
+                                                        "key_f, và tùy chọn src_start_f, src_end_f, note")],
+        music: Annotated[str, Field(min_length=1, description="Id nhạc trong thư viện hoặc id nguồn trong bin")],
+        at_f: Annotated[int, Field(ge=0, description="Frame timeline ứng với điểm vào bản nhạc")],
+        track: Annotated[str, Field(min_length=1, description="Track video đặt các shot")] = "V1",
+        unit: Annotated[montage.Unit, Field(description="beat, downbeat hoặc số nguyên dương (lấy mỗi N phách)")] = "beat",
+        lead_units: Annotated[int, Field(ge=0, description="Số ô phách trước khoảnh khắc chính")] = 1,
+        tail_units: Annotated[int, Field(ge=1, description="Số ô phách sau khoảnh khắc chính")] = 1,
+        audio: Annotated[Literal["none", "original", "game"], Field(
+            description="Tắt tiếng nguồn, dùng stream mặc định hoặc chọn stream đóng vai trò game")] = "none",
+        clip_gain_db: Annotated[float, Field(ge=-60, le=20, description="Mức thay đổi âm lượng clip tiếng nguồn (dB)")] = -12,
+        music_gain_db: Annotated[float, Field(ge=-60, le=20, description="Mức thay đổi âm lượng nhạc (dB)")] = 0,
+        music_in_f: Annotated[int | None, Field(ge=0, description="Frame nguồn bắt đầu nhạc; mặc định phách đầu ô nhịp thứ nhất")] = None,
+        music_extra_f: Annotated[int, Field(ge=0, description="Số frame nhạc kéo dài sau shot cuối")] = 0,
+        preview: Annotated[bool, Field(description="Xem trước kế hoạch và kết quả kiểm tra")] = True,
+        base_revision: Annotated[int | None, Field(ge=0, description="Revision vừa đọc, bắt buộc khi áp dụng")] = None,
+        label: Annotated[str | None, Field(min_length=1, max_length=200, description="Tên bước undo")] = None,
+    ) -> str:
+        """Xếp và cắt các shot theo phách đã dò bằng detect_beats. Áp dụng cả montage trong một bước undo.
+        Nếu nhạc thư viện chưa có trong bin, lần áp dụng sẽ nhập nhạc bằng một bước undo riêng."""
+        if not preview and base_revision is None:
+            raise ToolError("Cần base_revision để áp dụng montage.")
+        if isinstance(unit, int) and unit < 1:
+            raise ToolError("unit phải là số nguyên dương.")
+        try:
+            selected = [montage.Moment.model_validate(moment) for moment in moments]
+        except ValidationError as exc:
+            raise ToolError(f"Khoảnh khắc không hợp lệ: {exc}") from exc
+
+        state = await bridge_call("get_editor_state")
+        if not preview and state["revision"] != base_revision:
+            raise ToolError(f"Timeline đã đổi (revision {state['revision']}). Đọc lại và xem trước montage.")
+        rate = state["profile"]["fps"]
+        fps = Fraction(rate["num"], rate["den"])
+        sources = await all_sources()
+        by_id = {src["id"]: src for src in sources}
+        music_src = by_id.get(music)
+        if music_src:
+            if not music_src.get("path"):
+                raise ToolError(f"Nguồn nhạc {music!r} trong bin không có file.")
+            music_path = Path(music_src["path"])
+        else:
+            try:
+                music_path = assets.abs_path(assets.find(music))
+            except assets.AssetError as exc:
+                raise ToolError(str(exc)) from exc
+            music_src = bin_by_path(sources).get(assets.path_key(music_path))
+
+        cached = await beat_cache(music_path)
+        if cached is None:
+            raise ToolError("Chưa có cache phách. Gọi detect_beats cho bản nhạc trước.")
+        times = cached["beats"]
+        if not times:
+            raise ToolError("Bản nhạc chưa có phách dùng được cho montage.")
+        if music_in_f is None:
+            first = next((beat for beat in times if beat["downbeat"]), None)
+            if first is None:
+                raise ToolError("Không tìm thấy phách đầu ô nhịp. Hãy chỉ định music_in_f.")
+            music_in_s = Fraction(str(first["t"]))
+        else:
+            music_in_s = music_in_f / fps
+
+        durations: dict[str, int] = {}
+        streams: dict[str, int] = {}
+        store = trackmap.RecordingStore(await companion(state)) if audio == "game" else None
+        for rec_id in dict.fromkeys(moment.source for moment in selected):
+            if rec_id not in by_id:
+                raise ToolError(f"Không có nguồn {rec_id!r} trong bin (xem list_sources).")
+            durations[rec_id] = bin_duration(by_id[rec_id])
+            if store is not None:
+                info = store.get(rec_id) or {}
+                stream = next((entry["index"] for entry in info.get("track_map", []) if entry["role"] == "game"), None)
+                if stream is None:
+                    raise ToolError(f"Nguồn {rec_id!r} thiếu stream role game trong track_map (xem set_track_map).")
+                streams[rec_id] = stream
+
+        plan = montage.plan(selected, times, fps, at_f, music_in_s, unit, lead_units, tail_units,
+                            source_durations=durations, track=track, music_source=music_src["id"] if music_src else music,
+                            audio=audio != "none", audio_streams=streams, clip_gain_db=clip_gain_db,
+                            music_gain_db=music_gain_db, music_extra_f=music_extra_f)
+        ops = plan["ops"]
+        music_span = plan["music"]
+        will_import = music_src is None and music_span is not None
+        music_duration = bin_duration(music_src) if music_src else round(Fraction(str(cached["duration_s"])) * fps)
+        if preview:
+            if music_span is None:
+                validation = {"ok": False, "errors": [{"message": "Không xếp được shot nào."}], "warnings": []}
+            else:
+                validation = await bridge_call("validate_operations", {"ops": ops[:-1] if will_import else ops})
+                if will_import:
+                    validation["unchecked_ops"] = [len(ops) - 1]
+                    plan["warnings"].append(f"Sẽ nhập {music_path.name} vào bin khi áp dụng. App sẽ kiểm op add_music sau khi nhập.")
+                    if music_span["out_f"] > music_duration:
+                        validation["ok"] = False
+                        validation["errors"].append({"op_index": len(ops) - 1, "field": "out_f",
+                                                      "message": "Khoảng nhạc vượt thời lượng của file."})
+            return compact({"plan": plan, "validation": validation, "will_import": will_import,
+                            "revision": state["revision"]})
+        if music_span is None:
+            raise ToolError("Không xếp được shot nào. " + " ".join(plan["warnings"]))
+        if music_span["out_f"] > music_duration:
+            raise ToolError("Khoảng nhạc vượt thời lượng nguồn. Giảm số shot, số ô phách hoặc music_extra_f.")
+
+        imported = None
+        if will_import:
+            current = await bridge_call("get_editor_state")
+            if (current["revision"] != base_revision or current["session"] != state["session"]
+                    or current["sequence"]["uuid"] != state["sequence"]["uuid"]):
+                raise ToolError("Project hoặc timeline đã đổi. Đọc lại và xem trước montage.")
+            imported = await bridge_call("import_media", {"path": music_path.as_posix()}, resend=False)
+            base_revision = imported["revision"]
+            ops[-1]["source"] = imported["source"]["id"]
+
+        try:
+            if imported:
+                current = await bridge_call("get_editor_state")
+                if (current["session"] != state["session"] or current["sequence"]["uuid"] != state["sequence"]["uuid"]
+                        or current["revision"] != base_revision
+                        or current["undo"]["index"] != state["undo"]["index"] + 1):
+                    raise ToolError("Project hoặc timeline đã đổi trong lúc nhập nhạc. Đọc lại và xem trước montage.")
+                if music_span["out_f"] > bin_duration(imported["source"]):
+                    raise ToolError("Khoảng nhạc vượt thời lượng nguồn vừa nhập.")
+            shot_count = len(plan["shots"])
+            batch = await bridge_call("apply_operations", {
+                "ops": ops, "base_revision": base_revision,
+                "label": label or f"AI: montage theo phách ({shot_count} shot)",
+            }, resend=False)
+        except ToolError as exc:
+            if imported:
+                raise ToolError(f"{exc} Nhạc đã được nhập riêng (batch_id {imported['batch_id']}).") from exc
+            raise
+
+        warnings = plan["warnings"] + batch["warnings"]
+        cut_error = None
+        cuts = plan["cuts_f"]
+        try:
+            timeline = await bridge_call("get_timeline", {"start_f": cuts[0], "end_f": cuts[-1],
+                                                           "tracks": [track], "limit": 1000})
+            clip_ids = {cid for i in range(shot_count) for cid in batch["created"].get(str(i), ())}
+            items = [item for item in timeline["items"] if item["kind"] == "clip" and item["id"] in clip_ids]
+            if len(items) == shot_count:
+                # So mép clip thật với thời điểm phách thật trong bản nhạc đã đặt (không so với lưới đã làm tròn).
+                origin = music_span["at_f"] - music_span["in_f"]
+                beat_frames = [origin + Fraction(str(beat["t"])) * fps for beat in times]
+                cut_error = round(float(max(min(abs(item[edge] - frame) for frame in beat_frames)
+                                            for item in items for edge in ("start_f", "end_f"))), 2)
+                if cut_error > 1:
+                    warnings.append(f"Mép clip lệch phách tối đa {cut_error:g} frame.")
+            else:
+                warnings.append("Không tìm thấy đủ các clip montage vừa tạo để đo sai số cú cắt.")
+        except ToolError as exc:
+            warnings.append(f"Đã áp dụng montage. Không đọc được timeline để đo sai số: {exc}")
+        return compact({"batch_id": batch["batch_id"], "revision": batch["revision"], "max_cut_error_f": cut_error,
+                        "shots": plan["shots"], "warnings": warnings, "imported": imported,
+                        "hint": "Ctrl+Z một lần hoàn tác cả montage"})
 
     @read_tool
     async def list_operations() -> str:

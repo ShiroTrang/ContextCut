@@ -203,6 +203,21 @@ async def test_roundtrip_insert_clip(app, clean):
     await undo(app, batch)
 
 
+@pytest.mark.parametrize("track,with_audio", [("V1", True), ("A1", True), ("V1", False)])
+async def test_insert_clip_gain_roundtrip(app, clean, track, with_audio):
+    tl = await timeline(app)
+    source = linked_video_clip(tl)["source"]
+    batch = await apply(app, [{"type": "insert_clip", "source": source, "in_f": 1, "out_f": 4,
+                               "track": track, "at_f": free_from(tl), "audio": with_audio, "gain_db": -12}])
+    items = by_id(await timeline(app))
+    clips = [items[i] for i in batch["created"]["0"]]
+    assert [clip["effects"] for clip in clips if clip["content"] == "audio"] == ([["Volume"]] if with_audio else [])
+    assert all("Volume" not in clip["effects"] for clip in clips if clip["content"] == "video")
+    assert any(w.get("field") == "gain_db" or "gain_db" in w["message"] for w in batch["warnings"]) == (not with_audio)
+    await undo(app, batch)
+    assert await snapshot(app) == clean
+
+
 async def test_insert_obs_recording_no_dialog(app, clean):
     tl = await timeline(app)
     recs = (await app.call("list_recordings"))["recordings"]
@@ -231,10 +246,15 @@ async def test_roundtrip_add_music(app, clean):
     await undo(app, batch)
 
 
-async def test_add_music_needs_music_track(app, clean):
+async def test_add_music_defaults_to_music_track(app, clean):
+    # Fixture đặt tên A2 là "Music": add_music không có track phải lên đó.
+    tl = await timeline(app)
     flac = (await source_ids(app))["stereo.flac"]
-    err = await expect_error(apply(app, [{"type": "add_music", "source": flac["id"], "at_f": 0}]), "apply_failed")
-    assert err.data["op_index"] == 0 and err.data["field"] == "track"
+    batch = await apply(app, [{"type": "add_music", "source": flac["id"], "at_f": free_from(tl), "out_f": 10}])
+    (cid,) = batch["created"]["0"]
+    assert by_id(await timeline(app))[cid]["track"] == track_id(tl, "A2")
+    await undo(app, batch)
+    assert await snapshot(app) == clean
 
 
 async def test_roundtrip_title_card(app, clean):

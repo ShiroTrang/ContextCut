@@ -16,7 +16,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 from p2_fixture import make_frame_code_video, make_obs_mkv, read_frame_code  # noqa: E402
 
 from contextcut_ai import guide, moments, outline, paths, trackmap, vision
-from contextcut_ai.analysis import asr
+from contextcut_ai.analysis import asr, beats
 from contextcut_ai.analysis.events import make_event
 from contextcut_ai.bridge_client import BridgeClient
 from contextcut_ai.mcp_server import build_server
@@ -37,9 +37,9 @@ def text_of(result) -> str:
 
 READ_TOOLS = {"get_editor_state", "get_timeline", "list_recordings", "list_sources", "get_guide", "list_operations",
               "validate_operations", "get_job", "get_transcript", "get_source_frames", "get_contact_sheet",
-              "render_frames", "get_viewer_frame", "get_outline", "find_moments"}
+              "render_frames", "get_viewer_frame", "get_outline", "find_moments", "list_assets"}
 EDIT_TOOLS = {"apply_operations", "undo_batch", "add_markers", "import_media", "set_track_map", "cancel_job", "transcribe",
-              "add_subtitles", "export", "open_project", "save_outline", "analyze_moments"}
+              "add_subtitles", "export", "open_project", "save_outline", "analyze_moments", "detect_beats", "beat_montage"}
 
 
 async def test_lists_tools(mcp):
@@ -227,6 +227,140 @@ def with_companion(bridge, companion: Path, rec_path: Path | None = None) -> Non
         recs = copy.deepcopy(RECORDINGS)
         recs["recordings"][0]["path"] = rec_path.as_posix()
         bridge.responses["list_recordings"] = recs
+
+
+@pytest.fixture
+def montage_music(bridge, tmp_path, monkeypatch):
+    monkeypatch.setenv("CONTEXTCUT_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("CONTEXTCUT_ASSETS", str(tmp_path))
+    path = tmp_path / "nhac.wav"
+    path.write_bytes(b"nhac")
+    (tmp_path / "manifest.json").write_text(json.dumps({"assets": [
+        {"id": "nhac", "kind": "music", "title": "Nhạc", "path": path.name}
+    ]}), encoding="utf-8")
+    source = bridge.responses["list_sources"]["sources"][1]
+    source["path"] = path.as_posix()
+    cache = beats.cache_path(path)
+    cache.parent.mkdir()
+    cache.write_text(json.dumps({"version": 1, "hash": cache.stem, "duration_s": 9, "tempo_bpm": 120, "beats_per_bar": 4,
+                                 "beats": [{"t": (i + 1) / 2, "strength": 1, "downbeat": i % 4 == 0}
+                                           for i in range(16)]}), encoding="utf-8")
+    return path, source
+
+
+async def test_detect_beats_cache_and_force(mcp, bridge, montage_music, monkeypatch):
+    path, _ = montage_music
+    jobs = []
+
+    def submit(kind, params):
+        jobs.append((kind, params))
+        return {"id": "j-1", "status": "queued"}
+
+    monkeypatch.setattr("contextcut_ai.mcp_server.jobs.submit", submit)
+    for args in ({"asset": "nhac"}, {"path": str(path)}, {"source": "9"}):
+        cached = json.loads(text_of(await mcp.call_tool("detect_beats", args)))
+        assert cached["tempo_bpm"] == 120 and cached["count"] == len(cached["beats"]) == 16
+        assert cached["beats_per_bar"] == 4 and cached["cache"] == beats.cache_path(path).as_posix()
+    assert jobs == []
+    result = await mcp.call_tool("detect_beats", {"path": str(path), "source": "9"})
+    assert result.is_error and "đúng một" in text_of(result)
+    monkeypatch.setattr("contextcut_ai.mcp_server.importlib.util.find_spec", lambda _: True)
+    queued = json.loads(text_of(await mcp.call_tool("detect_beats", {"path": str(path), "force": True})))
+    assert queued["job_id"] == "j-1" and "get_job" in queued["next"]
+    assert jobs == [("detect_beats", {"path": path.as_posix()})]
+
+
+MONTAGE_ARGS = {"moments": [{"recording": "4", "key_f": 90}, {"source": "4", "key_f": 110}],
+                "music": "9", "at_f": 500}
+
+
+async def test_beat_montage_preview_validates_exact_ops(mcp, bridge, montage_music):
+    result = await mcp.call_tool("beat_montage", MONTAGE_ARGS | {"audio": "original"})
+    assert not result.is_error
+    preview = json.loads(text_of(result))
+    plan, validation = preview["plan"], preview["validation"]
+    assert validation == {"ok": True, "errors": [], "warnings": []}
+    assert plan["cuts_f"] == [500, 560, 620]
+    assert plan["ops"][-1] == {"type": "add_music", "source": "9", "at_f": 500, "in_f": 30, "out_f": 150, "gain_db": 0}
+    assert all(op["audio"] and op["gain_db"] == -12 and "audio_stream" not in op for op in plan["ops"][:-1])
+    assert bridge.calls == [("get_editor_state", None), ("list_sources", {"limit": 500}),
+                            ("validate_operations", {"ops": plan["ops"]})]
+
+
+async def test_beat_montage_game_audio_uses_track_map(mcp, bridge, montage_music, monkeypatch, tmp_path):
+    with_companion(bridge, tmp_path)
+    args = MONTAGE_ARGS | {"audio": "game", "clip_gain_db": -9}
+    result = await mcp.call_tool("beat_montage", args)
+    assert result.is_error and "role game" in text_of(result)
+
+    monkeypatch.setattr(trackmap.RecordingStore, "get", lambda _, rec: {
+        "track_map": [{"index": 1, "role": "mix"}, {"index": 2, "role": "game"}]
+    } if rec == "4" else None)
+    plan = json.loads(text_of(await mcp.call_tool("beat_montage", args)))["plan"]
+    assert all(op["audio"] and op["audio_stream"] == 2 and op["gain_db"] == -9 for op in plan["ops"][:-1])
+
+
+def fake_montage_edges(bridge):
+    bridge.responses["apply_operations"] = {"batch_id": "b-montage", "revision": 1873460,
+                                            "created": {"0": [90], "1": [91], "2": [92]}, "warnings": []}
+    bridge.responses["get_timeline"] = {"items": [
+        {"id": 90, "kind": "clip", "start_f": 500, "end_f": 559},
+        {"id": 91, "kind": "clip", "start_f": 561, "end_f": 617},
+        {"id": 15, "kind": "clip", "start_f": 520, "end_f": 535},
+    ]}
+
+
+async def test_beat_montage_apply_one_batch_and_measure_cuts(mcp, bridge, montage_music):
+    preview = json.loads(text_of(await mcp.call_tool("beat_montage", MONTAGE_ARGS)))
+    fake_montage_edges(bridge)
+    bridge.calls.clear()
+    result = await mcp.call_tool("beat_montage", MONTAGE_ARGS | {"preview": False, "base_revision": preview["revision"]})
+    assert not result.is_error
+    applied = json.loads(text_of(result))
+    assert applied["batch_id"] == "b-montage" and applied["revision"] == 1873460
+    assert applied["max_cut_error_f"] == 3 and "3 frame" in applied["warnings"][-1]
+    assert applied["shots"] == preview["plan"]["shots"] and "Ctrl+Z" in applied["hint"]
+    assert bridge.calls == [
+        ("get_editor_state", None), ("list_sources", {"limit": 500}),
+        ("apply_operations", {"ops": preview["plan"]["ops"], "base_revision": preview["revision"],
+                              "label": "AI: montage theo phách (2 shot)"}),
+        ("get_timeline", {"start_f": 500, "end_f": 620, "tracks": ["V1"], "limit": 1000}),
+    ]
+
+
+async def test_beat_montage_imports_only_on_apply(mcp, bridge, montage_music):
+    path, source = montage_music
+    bridge.responses["list_sources"]["sources"].remove(source)
+    args = MONTAGE_ARGS | {"music": "nhac"}
+    preview = json.loads(text_of(await mcp.call_tool("beat_montage", args)))
+    assert preview["will_import"] and preview["validation"]["unchecked_ops"] == [2]
+    assert bridge.calls[-1] == ("validate_operations", {"ops": preview["plan"]["ops"][:-1]})
+    assert not any(method == "import_media" for method, _ in bridge.calls)
+
+    def import_media(_):
+        state = bridge.responses["get_editor_state"]
+        state["revision"] += 1
+        state["undo"]["index"] += 1
+        return {"batch_id": "b-import", "revision": state["revision"], "source": source}
+
+    bridge.responses["get_editor_state"] = copy.deepcopy(EDITOR_STATE) | {"undo": {"index": 0}}
+    bridge.responses["import_media"] = import_media
+    fake_montage_edges(bridge)
+    result = await mcp.call_tool("beat_montage", args | {"preview": False, "base_revision": preview["revision"]})
+    assert not result.is_error, text_of(result)
+    assert json.loads(text_of(result))["imported"]["batch_id"] == "b-import"
+    assert bridge.calls[-4] == ("import_media", {"path": path.as_posix()})
+    method, params = bridge.calls[-2]
+    assert method == "apply_operations" and params["base_revision"] == preview["revision"] + 1
+    assert params["ops"][-1]["source"] == source["id"]
+
+
+async def test_beat_montage_missing_cache_does_not_edit(mcp, bridge, montage_music):
+    path, _ = montage_music
+    beats.cache_path(path).unlink()
+    result = await mcp.call_tool("beat_montage", MONTAGE_ARGS | {"preview": False, "base_revision": EDITOR_STATE["revision"]})
+    assert result.is_error and "detect_beats" in text_of(result)
+    assert {method for method, _ in bridge.calls} == {"get_editor_state", "list_sources"}
 
 
 @pytest.fixture
