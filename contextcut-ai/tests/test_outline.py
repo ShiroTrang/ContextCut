@@ -138,3 +138,12 @@ def test_ai_change_to_approved_content_needs_new_approval():
     assert [row["status"] for row in merged["segments"]] == ["proposed", "proposed", "approved"]
     assert merged["segments"][1]["built"] is None
     assert sum("duyệt lại" in w for w in warnings) == 2
+
+
+def test_ai_merge_ignores_timecodes_in_ranges():
+    base = segment(status="approved")
+    echoed = segment(status="approved", ranges=[base["ranges"][0] | {"tc": "00:00–00:02"}])
+    for old, new in ((base, echoed), (echoed, base)):
+        merged, warnings = outline.merge_ai_save(draft(old), draft(new))
+        assert merged == draft(base)
+        assert warnings == []

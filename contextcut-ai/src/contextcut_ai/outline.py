@@ -19,6 +19,7 @@ STYLES = ("normal", "beat_montage", "irony_cut", "meanwhile", "title_card")
 STATUSES = ("proposed", "approved", "rejected", "built")
 AUTHORS = ("ai", "app")
 CONTENT_KEYS = ("ranges", "style", "role", "pov", "music")  # đổi những trường này = đoạn khác, cần duyệt lại
+PATCH_KEYS = {*CONTENT_KEYS, "id", "title", "reason", "status", "built"}
 
 
 class OutlineError(ValueError):
@@ -215,12 +216,35 @@ def save(companion: Path, data: dict, base_rev: int | None, by: Literal["ai", "a
     return saved
 
 
+def patch_segments(current: dict | None, patch: list[dict]) -> dict:
+    """Gộp các trường được gửi vào những đoạn có sẵn, giữ nguyên thứ tự."""
+    proposed = deepcopy(current)
+    segments = {segment["id"]: segment for segment in proposed["segments"]} if proposed is not None else {}
+    for entry in patch:
+        segment_id = entry.get("id")
+        if not isinstance(segment_id, str) or segment_id not in segments:
+            raise OutlineError(f"Không có đoạn id {segment_id!r} trong dàn ý. Dùng outline để thêm đoạn mới.")
+        unknown = entry.keys() - PATCH_KEYS
+        if unknown:
+            raise OutlineError(f"Đoạn {segment_id!r} có trường không được cập nhật qua patch: {', '.join(sorted(unknown))}.")
+        segments[segment_id].update(entry)
+    if proposed is None:
+        raise OutlineError("Chưa có dàn ý. Dùng outline để tạo dàn ý.")
+    return proposed
+
+
+def _without_timecodes(ranges: list[dict]) -> list[dict]:
+    """Bỏ `tc` do get_outline thêm để hiển thị."""
+    return [{key: value for key, value in span.items() if key != "tc"} for span in ranges]
+
+
 def merge_ai_save(current: dict | None, proposed: dict) -> tuple[dict, list[str]]:
     """Giữ ghi chú và quyết định của Nhan khi AI cập nhật dàn ý."""
     merged = deepcopy(proposed)
     previous = {segment["id"]: segment for segment in current["segments"]} if current is not None else {}
     warnings = []
     for index, segment in enumerate(merged["segments"]):
+        segment["ranges"] = _without_timecodes(segment["ranges"])
         old = previous.get(segment["id"])
         prefix = f"segments[{index}] ({segment['id']}): "
         old_status = old["status"] if old else "proposed"
@@ -231,6 +255,7 @@ def merge_ai_save(current: dict | None, proposed: dict) -> tuple[dict, list[str]
                 warnings.append(prefix + "Đã giữ ghi chú của Nhan.")
             segment["user_note"] = old["user_note"]
             # Nhan duyệt nội dung cụ thể: AI đổi khoảng/kiểu/vai trò/POV/nhạc của đoạn đã duyệt thì phải duyệt lại.
+            old = old | {"ranges": _without_timecodes(old["ranges"])}
             if old_status in ("approved", "built") and any(segment.get(k) != old.get(k) for k in CONTENT_KEYS):
                 warnings.append(prefix + "Nội dung đoạn đã duyệt bị đổi: về Đề xuất, nhờ Nhan duyệt lại.")
                 segment["status"], segment["built"] = "proposed", None

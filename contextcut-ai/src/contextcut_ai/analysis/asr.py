@@ -70,6 +70,7 @@ class ModelInfo:
     filename: str | None = None  # một file trong repo (NeMo) thay vì cả repo
     local: str | None = None  # thư mục trong models_dir() (model chuyển tại máy)
     how: str = ""
+    lag_s: float = 0.0
 
     def locate(self, allow_download: bool = False) -> str:
         if self.local:
@@ -99,7 +100,7 @@ MODELS: dict[str, ModelInfo] = {
             "uv run --directory contextcut-ai --extra analysis --extra parakeet --with transformers "
             "python tools/convert_phowhisper.py"),
     "parakeet-ctc-vi": ModelInfo("parakeet-ctc-vi", "nemo", 2.6, repo="nvidia/parakeet-ctc-0.6b-Vietnamese",
-                                 filename="parakeet-ctc-0.6b-vi.nemo"),
+                                 filename="parakeet-ctc-0.6b-vi.nemo", lag_s=0.28),
 }
 
 
@@ -189,14 +190,21 @@ class ParakeetBackend:
             else:
                 merged.append(w)
         words = merged
+        chunk_s = len(audio) / SAMPLE_RATE
+        lag_s = MODELS[self.name].lag_s
+
+        def corrected_time(seconds: float) -> float:
+            return min(round(seconds + lag_s, 3), chunk_s)
+
         segments = []
         for seg in stamps.get("segment", []) or [{"segment": hyp.text, "start": words[0].start if words else 0,
                                                   "end": words[-1].end if words else 0}]:
             if not seg.get("segment", "").strip():
                 continue
             start, end = round(float(seg["start"]), 3), round(float(seg["end"]), 3)
-            inside = [w for w in words if start - 0.01 <= w.start < end + 0.01]
-            segments.append(Segment(start, end, join_punctuation(seg["segment"]), inside))
+            inside = [Word(w.text, corrected_time(w.start), corrected_time(w.end), w.prob)
+                      for w in words if start - 0.01 <= w.start < end + 0.01]
+            segments.append(Segment(corrected_time(start), corrected_time(end), join_punctuation(seg["segment"]), inside))
         return segments
 
     def close(self) -> None:

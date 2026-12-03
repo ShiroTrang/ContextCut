@@ -118,6 +118,16 @@ def test_refine_keeps_raw_when_no_edge_nearby():
     assert refine.refine_edges(env, 1.2, 2.0) == (1.2, 2.0)
 
 
+def test_refine_ignores_short_blips_on_gated_mic():
+    env = np.full(300, -110.0)
+    env[100:105] = env[220:225] = -40.0
+    env[125:200] = -15.0
+    start, _ = refine.refine_edges(env, 1.05, 1.30)
+    assert start == pytest.approx(1.25, abs=0.01)
+    _, end = refine.refine_edges(env, 1.25, 2.26)
+    assert end == pytest.approx(1.99, abs=0.01)
+
+
 def test_offsets_and_speakers_merged(tmp_path):
     mic = write_wav(tmp_path / "mic.wav", tone_track([(1.0, 2.0), (6.0, 7.5)], 10))
     discord = write_wav(tmp_path / "discord.wav", tone_track([(3.0, 4.5)], 10, freq=500))

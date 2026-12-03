@@ -421,6 +421,56 @@ async def test_outline_conflict_and_broken_file(mcp, bridge, tmp_path, outline_d
     assert path.read_text(encoding="utf-8") == "{"
 
 
+async def test_outline_patch_marks_built_and_preserves_other_segments(mcp, bridge, tmp_path, outline_draft):
+    with_companion(bridge, tmp_path)
+    row = outline_draft["segments"][0]
+    row.update(status="approved", user_note="Giữ khoảng này")
+    for status in ("approved", "rejected", "proposed"):
+        outline_draft["segments"].append(row | {"id": status, "status": status, "reason": f"Lý do đoạn {status}",
+                                               "ranges": [row["ranges"][0] | {"note": "Tiếng la ngoài khung"}],
+                                               "user_note": f"Ghi chú đoạn {status}"})
+    before = outline.save(tmp_path, outline_draft, base_rev=None, by="app")
+    built = {"label": "AI: mở đầu", "batch_id": "batch-1"}
+    result = await mcp.call_tool("save_outline", {"base_rev": 1,
+                                                  "patch": [{"id": "s1", "status": "built", "built": built}]})
+    assert not result.is_error and json.loads(text_of(result))["warnings"] == []
+    after = outline.load(tmp_path)
+    assert after["rev"] == 2
+    assert after["segments"][0] == row | {"status": "built", "built": built}
+    assert json.dumps(after["segments"][1:], ensure_ascii=False) == json.dumps(before["segments"][1:], ensure_ascii=False)
+
+
+async def test_outline_patch_echoed_ranges_and_content_change(mcp, bridge, tmp_path, outline_draft):
+    with_companion(bridge, tmp_path)
+    outline_draft["segments"][0]["status"] = "approved"
+    outline.save(tmp_path, outline_draft, base_rev=None, by="app")
+    read = json.loads(text_of(await mcp.call_tool("get_outline", {})))["outline"]
+    row = read["segments"][0]
+    args = {"base_rev": read["rev"], "patch": [{"id": row["id"], "ranges": row["ranges"]}]}
+    result = await mcp.call_tool("save_outline", args)
+    assert not result.is_error and json.loads(text_of(result))["warnings"] == []
+    assert outline.load(tmp_path)["segments"] == outline_draft["segments"]
+
+    row["ranges"][0]["end_f"] += 10
+    result = await mcp.call_tool("save_outline", args | {"base_rev": 2})
+    assert not result.is_error
+    assert any("duyệt lại" in warning for warning in json.loads(text_of(result))["warnings"])
+    [saved] = outline.load(tmp_path)["segments"]
+    assert saved["status"] == "proposed" and saved["ranges"][0]["end_f"] == 189
+    assert "tc" not in saved["ranges"][0]
+
+
+async def test_outline_patch_rejects_invalid_arguments(mcp, bridge, tmp_path, outline_draft):
+    with_companion(bridge, tmp_path)
+    before = outline.save(tmp_path, outline_draft, base_rev=None, by="app")
+    for args, message in (({}, "đúng một"), ({"outline": outline_draft, "patch": []}, "đúng một"),
+                          ({"patch": [{"id": "khong-co"}]}, "khong-co"),
+                          ({"patch": [{"id": "s1", "user_note": "Ghi đè"}]}, "user_note")):
+        result = await mcp.call_tool("save_outline", args | {"base_rev": 1})
+        assert result.is_error and message in text_of(result)
+    assert outline.load(tmp_path) == before
+
+
 async def test_outline_requires_saved_project(mcp, bridge, outline_draft):
     state = copy.deepcopy(EDITOR_STATE)
     state["project"]["companion_dir"] = None

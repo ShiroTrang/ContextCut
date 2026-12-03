@@ -11,10 +11,10 @@ Người dùng quay buổi chơi bằng OBS, kéo vào ContextCut, rồi nhờ a
 
 1. Gọi `get_editor_state` rồi `list_recordings`. Kiểm `track_map` (Mic, Discord, game), dùng `set_track_map` khi Nhan báo sơ đồ sai.
 2. Gọi `transcribe(recording)` và `analyze_moments(recording, game=…)` (xem `games`). Theo dõi từng `job_id` bằng `get_job(job_id, wait_s=50)` đến khi xong. Báo dung lượng model và hỏi Nhan trước khi gọi lại với `allow_download=true`.
-3. Gọi `find_moments` với `kinds`, `min_score` và khoảng frame cần đọc. `said` là lời quanh khoảnh khắc. Đọc `get_transcript(on="source", words=true)` theo khoảng khi cần mốc từng từ. Dùng `get_source_frames(recording, frames)` chỉ quanh ứng viên cần xác nhận, tối đa 12 ảnh/lần.
+3. Gọi `find_moments` với `kinds`, `min_score` và khoảng frame cần đọc. `said` là lời quanh khoảnh khắc. Đọc `get_transcript(on="source", words=true)` theo khoảng khi cần mốc từng từ. Trước khi đưa cảnh chết, quái xuất hiện hay ai đó ngã vào dàn ý hoặc montage, dùng `get_source_frames(recording, frames)` quanh mốc để xác nhận, tối đa 12 ảnh/lần. Nếu giữ ứng viên chưa xác nhận trong dàn ý, ghi "chưa xem hình" trong `reason`.
 4. Gọi `get_outline` rồi `save_outline(outline, base_rev)` với `rev` vừa đọc (`null` khi tạo mới). Mỗi đoạn mới có `status="proposed"`, vai trò, kiểu dựng, POV, lý do và khoảng frame nguồn. Báo Nhan duyệt trong dock **Dàn ý AI**.
 5. Đọc lại dàn ý, chỉ dựng đoạn `approved`. Mỗi đoạn dùng một đợt `apply_operations` nhãn `AI: đoạn N — …`. Đoạn montage áp dụng qua `beat_montage` với cùng kiểu nhãn (xem `patterns/beat-montage`).
-6. Dùng `render_frames` ở điểm cắt, zoom và chỗ đặt chữ để tự kiểm. Đoạn dựng xong thì `save_outline` cập nhật `status="built"` và `built={label, batch_id}`. Gặp `conflict` khi lưu dàn ý thì đọc lại và gộp cập nhật, giữ nguyên ghi chú và quyết định của Nhan.
+6. Dùng `render_frames` ở điểm cắt, zoom và chỗ đặt chữ để tự kiểm. Đoạn dựng xong thì gọi `save_outline(patch=[{id, status: "built", built: {label, batch_id}}], base_rev=rev)`. Đừng gửi lại cả dàn ý để sửa một đoạn. Gặp `conflict` thì đọc lại dàn ý rồi gửi patch với `rev` mới.
 
 ## Đọc khoảnh khắc
 

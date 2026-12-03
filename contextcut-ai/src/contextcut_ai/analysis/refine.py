@@ -2,11 +2,13 @@
 # SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-KDE-Accepted-GPL
 """Tinh chỉnh ranh giới lời nói bằng năng lượng trên track sạch (Mic/Discord riêng của OBS).
 
-Timestamp từ của Whisper hay lệch 100–300 ms ở đầu câu và kéo cuối câu vào khoảng lặng. Track Mic chỉ có giọng một
-người, nên chỗ bắt đầu/hết nói là chỗ năng lượng vượt/xuống dưới nền ồn: đưa đầu và cuối câu về đó (trong ±0,3 s).
+Đưa đầu và cuối câu về biên của chuỗi khung có tiếng dài ít nhất 80 ms trong cửa sổ tìm kiếm ±0,3 s. Ngưỡng dựa
+trên cả nền ồn (p10) và mức lời nói lớn (p97) quanh câu để bỏ qua tiếng thở hoặc tiếng lách cách ngắn trên mic có cổng ồn.
 """
 
 from __future__ import annotations
+
+from math import ceil
 
 import numpy as np
 
@@ -26,7 +28,7 @@ def envelope(audio: np.ndarray, sr: int = 16000, hop_s: float = HOP_S, win_s: fl
 
 
 def refine_edges(env: np.ndarray, start: float, end: float, window_s: float = 0.3, hop_s: float = HOP_S,
-                 margin_db: float = 12.0, floor_s: float = 5.0) -> tuple[float, float]:
+                 margin_db: float = 12.0, floor_s: float = 5.0, min_run_s: float = 0.08) -> tuple[float, float]:
     """Đưa `start` về chỗ bắt đầu có tiếng và `end` về chỗ hết tiếng gần nhất trong ±`window_s`; không thấy ranh giới
     rõ (tiếng liên tục, nền ồn quá to) thì giữ nguyên."""
     n = len(env)
@@ -39,9 +41,21 @@ def refine_edges(env: np.ndarray, start: float, end: float, window_s: float = 0.
     floor = float(np.percentile(local, 10))
     if float(np.percentile(local, 95)) - floor < margin_db:
         return start, end
-    voiced = env >= floor + margin_db
+    threshold = max(floor + margin_db, float(np.percentile(local, 97)) - 25.0)
 
     i0 = min(n - 1, max(0, int(round(start / hop_s))))
+    k0 = min(n - 1, max(0, int(round(end / hop_s)) - 1))
+    min_run = ceil(min_run_s / hop_s)
+    # Thêm đủ khung ngoài cửa sổ tìm kiếm để kiểm độ dài chuỗi chạm mép cửa sổ.
+    first = max(0, min(i0, k0) - w - min_run)
+    last = min(n, max(i0, k0) + w + min_run + 1)
+    voiced = env[first:last] >= threshold
+    edges = np.flatnonzero(np.diff(voiced, prepend=False, append=False))
+    for a, b in zip(edges[::2], edges[1::2]):
+        if b - a < min_run:
+            voiced[a:b] = False
+
+    i0, k0, n = i0 - first, k0 - first, len(voiced)
     onset = None
     if voiced[i0]:
         j = i0
@@ -55,7 +69,6 @@ def refine_edges(env: np.ndarray, start: float, end: float, window_s: float = 0.
                 onset = j
                 break
 
-    k0 = min(n - 1, max(0, int(round(end / hop_s)) - 1))
     offset = None
     if voiced[k0]:
         k = k0
@@ -69,8 +82,8 @@ def refine_edges(env: np.ndarray, start: float, end: float, window_s: float = 0.
                 offset = k
                 break
 
-    new_start = round(onset * hop_s, 3) if onset is not None else start
-    new_end = round(offset * hop_s, 3) if offset is not None else end
+    new_start = round((first + onset) * hop_s, 3) if onset is not None else start
+    new_end = round((first + offset) * hop_s, 3) if offset is not None else end
     if new_end <= new_start:
         return start, end
     return new_start, new_end

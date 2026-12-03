@@ -1,6 +1,9 @@
 # SPDX-FileCopyrightText: 2026 ContextCut contributors
 # SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-KDE-Accepted-GPL
 """Backend ASR thật: cần extra `analysis` (và model trong cache); tự bỏ qua khi thiếu."""
+from contextlib import nullcontext
+from types import SimpleNamespace
+
 import pytest
 
 np = pytest.importorskip("numpy")
@@ -51,6 +54,24 @@ def test_large_v3_transcribes_silence_as_nothing(large_v3):
 def test_parakeet_punctuation_joined():
     assert asr.join_punctuation("ngời , Bối rối , tâm trí tôi ?") == "ngời, Bối rối, tâm trí tôi?"
     assert asr.join_punctuation("ngời ,") == "ngời,"
+
+
+@pytest.mark.parametrize("has_segment_stamp", [True, False])
+def test_parakeet_applies_lag_and_clamps_to_chunk(has_segment_stamp):
+    stamps = {"word": [{"word": "Có", "start": 0.1, "end": 0.3}, {"word": "quái!", "start": 0.65, "end": 0.8}]}
+    if has_segment_stamp:
+        stamps["segment"] = [{"segment": "Có quái!", "start": 0.09, "end": 0.85}]
+    hyp = SimpleNamespace(text="Có quái!", timestamp=stamps)
+    backend = asr.ParakeetBackend.__new__(asr.ParakeetBackend)
+    backend.name = "parakeet-ctc-vi"
+    backend._torch = SimpleNamespace(inference_mode=nullcontext)
+    backend._model = SimpleNamespace(transcribe=lambda *args, **kwargs: [hyp])
+
+    audio = np.zeros(asr.SAMPLE_RATE + 1, dtype=np.float32)
+    chunk_s = len(audio) / asr.SAMPLE_RATE
+    [segment] = backend.transcribe(audio, "vi", None)
+    assert (segment.start, segment.end) == (0.37 if has_segment_stamp else 0.38, chunk_s)
+    assert segment.words == [asr.Word("Có", 0.38, 0.58, None), asr.Word("quái!", 0.93, chunk_s, None)]
 
 
 def test_default_model_prefers_measured_order(monkeypatch):

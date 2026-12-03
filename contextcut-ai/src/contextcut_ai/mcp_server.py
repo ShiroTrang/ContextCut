@@ -377,27 +377,30 @@ def build_server(bridge: BridgeClient | None = None) -> MCPServer:
 
     @tool(ADDITIVE)
     async def save_outline(
-        outline: Annotated[dict[str, Any], Field(description="Dàn ý version 1, gồm title, game và danh sách segments")],
+        outline: Annotated[dict[str, Any] | None, Field(description="Dàn ý version 1, gồm title, game và segments")] = None,
         base_rev: Annotated[int | None, Field(description="rev từ get_outline, null khi tạo dàn ý lần đầu")] = None,
+        patch: Annotated[list[dict[str, Any]] | None, Field(description="Đoạn cần sửa, gồm id và các trường cần đổi")] = None,
     ) -> str:
         """Lưu đề xuất dàn ý hoặc cập nhật đoạn đã dựng. Giữ quyết định và ghi chú của Nhan trong dock Dàn ý AI.
+        Truyền đúng một trong outline hoặc patch. Patch chỉ sửa đoạn có sẵn và không nhận user_note.
+        Đánh dấu đã dựng: `patch=[{id, status: "built", built: {label, batch_id}}]` — không gửi lại cả dàn ý.
         Dàn ý có version: 1, title, game và segments. Mỗi đoạn có id, title, role (hook/context/body/climax/meanwhile/ending),
         style (normal/beat_montage/irony_cut/meanwhile/title_card), pov, reason, ranges, music (mã nhạc hoặc null),
         status (proposed/approved/rejected/built), user_note và built (null hoặc {label, batch_id}).
         Mỗi khoảng có recording (id trong bin), start_f, end_f và note. Frame nguồn theo fps project, end_f không tính.
         Nếu dàn ý đã thay đổi, đọc lại bằng get_outline."""
+        if (outline is None) == (patch is None):
+            raise ToolError("Truyền đúng một trong outline hoặc patch.")
         comp = await companion()
-        errors = outline_file.validate(outline)
-        if errors:
-            raise ToolError(compact({"error": "Dàn ý không hợp lệ.", "details": errors}))
         try:
             current = outline_file.load(comp)
             if base_rev != (current.get("rev") if current is not None else None):
                 raise outline_file.OutlineConflict(current if current is not None else {})
-            for segment in outline["segments"]:  # tc do get_outline thêm, không lưu; bỏ trước khi so nội dung
-                for span in segment["ranges"]:
-                    span.pop("tc", None)
-            merged, warnings = outline_file.merge_ai_save(current, outline)
+            proposed = outline_file.patch_segments(current, patch) if patch is not None else outline
+            errors = outline_file.validate(proposed)
+            if errors:
+                raise ToolError(compact({"error": "Dàn ý không hợp lệ.", "details": errors}))
+            merged, warnings = outline_file.merge_ai_save(current, proposed)
             saved = await asyncio.to_thread(outline_file.save, comp, merged, base_rev, by="ai")
         except outline_file.OutlineConflict as e:
             raise ToolError(compact({"error": "conflict", "current_rev": e.current.get("rev"),
