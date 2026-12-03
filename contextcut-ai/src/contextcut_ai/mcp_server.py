@@ -397,6 +397,12 @@ def build_server(bridge: BridgeClient | None = None) -> MCPServer:
             if base_rev != (current.get("rev") if current is not None else None):
                 raise outline_file.OutlineConflict(current if current is not None else {})
             proposed = outline_file.patch_segments(current, patch) if patch is not None else outline
+            for segment in proposed.get("segments") or []:
+                # Trường do app/Nhan quản lý: AI bỏ trống hay gửi null thì dùng mặc định (merge giữ giá trị cũ).
+                if isinstance(segment, dict):
+                    for key, default in (("user_note", ""), ("status", "proposed"), ("built", None)):
+                        if segment.get(key) is None:
+                            segment[key] = default
             errors = outline_file.validate(proposed)
             if errors:
                 raise ToolError(compact({"error": "Dàn ý không hợp lệ.", "details": errors}))

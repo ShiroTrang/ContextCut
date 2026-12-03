@@ -403,6 +403,18 @@ async def test_outline_tools_round_trip(mcp, bridge, tmp_path, outline_draft):
     assert "tc" not in row["ranges"][0]
 
 
+async def test_save_outline_fills_app_managed_fields(mcp, bridge, tmp_path, outline_draft):
+    # Cổng P3: agent gửi user_note null và thiếu built ở mọi đoạn; lần nào cũng phải gửi lại.
+    with_companion(bridge, tmp_path)
+    segment = outline_draft["segments"][0]
+    segment["user_note"] = None
+    del segment["built"], segment["status"]
+    result = await mcp.call_tool("save_outline", {"outline": outline_draft})
+    assert not result.is_error
+    row = outline.load(tmp_path)["segments"][0]
+    assert (row["user_note"], row["status"], row["built"]) == ("", "proposed", None)
+
+
 async def test_outline_conflict_and_broken_file(mcp, bridge, tmp_path, outline_draft):
     with_companion(bridge, tmp_path)
     outline.save(tmp_path, outline_draft, base_rev=None, by="app")
