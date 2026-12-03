@@ -92,6 +92,7 @@ def compact(value: Any) -> str:
 def build_server(bridge: BridgeClient | None = None) -> MCPServer:
     bridge = bridge or BridgeClient()
     topics = guide.load_topics()
+    seen: dict[str, set[int]] = {}
 
     @asynccontextmanager
     async def lifespan(_: MCPServer) -> AsyncIterator[None]:
@@ -352,6 +353,38 @@ def build_server(bridge: BridgeClient | None = None) -> MCPServer:
         Chỉ có số lượng: tên và chi tiết bản ghi ở list_recordings, clip và marker ở get_timeline."""
         return await call("get_editor_state")
 
+    def range_timecode(span: dict, fps: dict) -> str:
+        def elapsed(frame: int) -> str:
+            minutes, seconds = divmod(frame * fps["den"] // fps["num"], 60)
+            return f"{minutes:02d}:{seconds:02d}"
+
+        return f"{elapsed(span['start_f'])}–{elapsed(span['end_f'])}"
+
+    def check_montage_ranges(current: dict | None, proposed: dict, fps: dict) -> None:
+        def range_key(span: dict) -> tuple[str, int, int]:
+            return span["recording"], span["start_f"], span["end_f"]
+
+        previous = {segment["id"]: segment["ranges"] for segment in current["segments"]} if current else {}
+        errors = []
+        for segment in proposed["segments"]:
+            if segment["style"] != "beat_montage":
+                continue
+            segment_id = segment["id"]
+            old_ranges = {range_key(span) for span in outline_file._without_timecodes(previous.get(segment_id, []))}
+            unseen: dict[str, list[str]] = {}
+            for span in outline_file._without_timecodes(segment["ranges"]):
+                recording, start, end = range_key(span)
+                if (recording, start, end) in old_ranges or any(start <= f < end for f in seen.get(recording, ())):
+                    continue
+                unseen.setdefault(recording, []).append(range_timecode(span, fps))
+            if unseen:
+                ranges = ", ".join(f"bản ghi {recording} {', '.join(timecodes)}"
+                                   for recording, timecodes in unseen.items())
+                errors.append(f"Đoạn {segment_id} (beat_montage) có khoảng chưa xem hình: {ranges}.")
+        if errors:
+            raise ToolError(" ".join(errors) + " Gọi get_source_frames 2–3 frame trong mỗi khoảng, "
+                            "chỉ giữ khoảng thấy rõ cảnh chết/pha hù, rồi lưu lại.")
+
     @read_tool
     async def get_outline() -> str:
         """Đọc dàn ý của project, số đoạn theo trạng thái và mốc mm:ss của từng khoảng. Dùng rev khi lưu lại."""
@@ -365,14 +398,9 @@ def build_server(bridge: BridgeClient | None = None) -> MCPServer:
             return compact({"outline": None, "hint": "chưa có dàn ý: đề xuất rồi save_outline"})
 
         fps = state["profile"]["fps"]
-
-        def elapsed(frame: int) -> str:
-            minutes, seconds = divmod(frame * fps["den"] // fps["num"], 60)
-            return f"{minutes:02d}:{seconds:02d}"
-
         for segment in draft["segments"]:
             for span in segment["ranges"]:
-                span["tc"] = f"{elapsed(span['start_f'])}–{elapsed(span['end_f'])}"
+                span["tc"] = range_timecode(span, fps)
         return compact({"outline": draft, "summary": outline_file.summary(draft)})
 
     @tool(ADDITIVE)
@@ -388,10 +416,12 @@ def build_server(bridge: BridgeClient | None = None) -> MCPServer:
         style (normal/beat_montage/irony_cut/meanwhile/title_card), pov, reason, ranges, music (mã nhạc hoặc null),
         status (proposed/approved/rejected/built), user_note và built (null hoặc {label, batch_id}).
         Mỗi khoảng có recording (id trong bin), start_f, end_f và note. Frame nguồn theo fps project, end_f không tính.
+        Đoạn beat_montage: mỗi khoảng mới phải có ít nhất một frame đã xem bằng get_source_frames trong phiên này.
         Nếu dàn ý đã thay đổi, đọc lại bằng get_outline."""
         if (outline is None) == (patch is None):
             raise ToolError("Truyền đúng một trong outline hoặc patch.")
-        comp = await companion()
+        state = await bridge_call("get_editor_state")
+        comp = await companion(state)
         try:
             current = outline_file.load(comp)
             if base_rev != (current.get("rev") if current is not None else None):
@@ -406,6 +436,7 @@ def build_server(bridge: BridgeClient | None = None) -> MCPServer:
             errors = outline_file.validate(proposed)
             if errors:
                 raise ToolError(compact({"error": "Dàn ý không hợp lệ.", "details": errors}))
+            check_montage_ranges(current, proposed, state["profile"]["fps"])
             merged, warnings = outline_file.merge_ai_save(current, proposed)
             saved = await asyncio.to_thread(outline_file.save, comp, merged, base_rev, by="ai")
         except outline_file.OutlineConflict as e:
@@ -1120,6 +1151,8 @@ def build_server(bridge: BridgeClient | None = None) -> MCPServer:
             if isinstance(image, Path):
                 item["path"] = image.as_posix()
                 images.append(Image(path=image))
+                if isinstance(src, int):
+                    seen.setdefault(recording, set()).add(src)
             else:
                 item["error"] = str(image)
             listed.append(item)

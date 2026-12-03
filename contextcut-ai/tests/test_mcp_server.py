@@ -375,6 +375,12 @@ def outline_draft():
     ]}
 
 
+@pytest.fixture
+def montage_draft(outline_draft):
+    outline_draft["segments"][0]["style"] = "beat_montage"
+    return outline_draft
+
+
 async def test_outline_tools_round_trip(mcp, bridge, tmp_path, outline_draft):
     with_companion(bridge, tmp_path)
     bridge.responses["get_editor_state"]["profile"]["fps"] = {"num": 60000, "den": 1001}
@@ -415,6 +421,20 @@ async def test_save_outline_fills_app_managed_fields(mcp, bridge, tmp_path, outl
     assert (row["user_note"], row["status"], row["built"]) == ("", "proposed", None)
 
 
+async def test_save_outline_reports_all_unseen_montage_ranges(mcp, bridge, tmp_path, montage_draft):
+    with_companion(bridge, tmp_path)
+    row = montage_draft["segments"][0]
+    row["ranges"].append(row["ranges"][0] | {"start_f": 180, "end_f": 240})
+    montage_draft["segments"].append(row | {"id": "s2", "ranges": [row["ranges"][0] | {"recording": "8"}]})
+    result = await mcp.call_tool("save_outline", {"outline": montage_draft})
+    assert result.is_error
+    message = text_of(result)
+    assert "Đoạn s1 (beat_montage) có khoảng chưa xem hình: bản ghi 4 00:01–00:02, 00:03–00:04" in message
+    assert "Đoạn s2 (beat_montage) có khoảng chưa xem hình: bản ghi 8 00:01–00:02" in message
+    assert "get_source_frames" in message
+    assert outline.load(tmp_path) is None
+
+
 async def test_outline_conflict_and_broken_file(mcp, bridge, tmp_path, outline_draft):
     with_companion(bridge, tmp_path)
     outline.save(tmp_path, outline_draft, base_rev=None, by="app")
@@ -433,18 +453,23 @@ async def test_outline_conflict_and_broken_file(mcp, bridge, tmp_path, outline_d
     assert path.read_text(encoding="utf-8") == "{"
 
 
-async def test_outline_patch_marks_built_and_preserves_other_segments(mcp, bridge, tmp_path, outline_draft):
+@pytest.mark.parametrize("echo_ranges", [False, True])
+async def test_outline_patch_marks_built_and_preserves_other_segments(mcp, bridge, tmp_path, montage_draft, echo_ranges):
     with_companion(bridge, tmp_path)
-    row = outline_draft["segments"][0]
+    row = montage_draft["segments"][0]
     row.update(status="approved", user_note="Giữ khoảng này")
     for status in ("approved", "rejected", "proposed"):
-        outline_draft["segments"].append(row | {"id": status, "status": status, "reason": f"Lý do đoạn {status}",
+        montage_draft["segments"].append(row | {"id": status, "status": status, "reason": f"Lý do đoạn {status}",
                                                "ranges": [row["ranges"][0] | {"note": "Tiếng la ngoài khung"}],
                                                "user_note": f"Ghi chú đoạn {status}"})
-    before = outline.save(tmp_path, outline_draft, base_rev=None, by="app")
+    before = outline.save(tmp_path, montage_draft, base_rev=None, by="app")
     built = {"label": "AI: mở đầu", "batch_id": "batch-1"}
-    result = await mcp.call_tool("save_outline", {"base_rev": 1,
-                                                  "patch": [{"id": "s1", "status": "built", "built": built}]})
+    patch = {"id": "s1", "status": "built", "built": built}
+    if echo_ranges:
+        read = json.loads(text_of(await mcp.call_tool("get_outline", {})))["outline"]
+        patch["ranges"] = read["segments"][0]["ranges"]
+        assert "tc" in patch["ranges"][0]
+    result = await mcp.call_tool("save_outline", {"base_rev": 1, "patch": [patch]})
     assert not result.is_error and json.loads(text_of(result))["warnings"] == []
     after = outline.load(tmp_path)
     assert after["rev"] == 2
@@ -924,6 +949,52 @@ def split_content(result) -> tuple[dict, list]:
     assert not result.is_error, result.content[0].text
     text, *images = result.content
     return json.loads(text.text), images
+
+
+@pytest.mark.parametrize("on, outside, inside", [("source", 179, 60), ("timeline", 59, 10)])
+async def test_save_montage_requires_source_frame_inside_range(mcp, bridge, tmp_path, code60, montage_draft,
+                                                               on, outside, inside):
+    companion = vision_project(bridge, tmp_path, code60)
+    args = {"outline": montage_draft}
+    frames = {"recording": "4", "on": on}
+    _, images = split_content(await mcp.call_tool("get_source_frames", frames | {"frames": [outside]}))
+    assert len(images) == 1
+    result = await mcp.call_tool("save_outline", args)
+    assert result.is_error and outline.load(companion) is None
+
+    _, images = split_content(await mcp.call_tool("get_source_frames", frames | {"frames": [inside]}))
+    assert len(images) == 1
+    result = await mcp.call_tool("save_outline", args)
+    assert not result.is_error
+    assert outline.load(companion)["segments"] == montage_draft["segments"]
+
+
+async def test_save_montage_does_not_count_contact_sheet(mcp, bridge, tmp_path, code60, montage_draft):
+    companion = vision_project(bridge, tmp_path, code60)
+    out, images = split_content(await mcp.call_tool("get_contact_sheet", {"recording": "4", "start_f": 60, "end_f": 179}))
+    assert images and all(60 <= cell["src_f"] < 179 and "error" not in cell for cell in out["cells"])
+    result = await mcp.call_tool("save_outline", {"outline": montage_draft})
+    assert result.is_error and outline.load(companion) is None
+
+
+async def test_patch_montage_requires_viewing_added_range(mcp, bridge, tmp_path, code60, montage_draft):
+    companion = vision_project(bridge, tmp_path, code60)
+    row = montage_draft["segments"][0]
+    row["status"] = "approved"
+    before = outline.save(companion, montage_draft, base_rev=None, by="app")
+    span = row["ranges"][0]
+    ranges = [span | {"note": "Sửa ghi chú"}, span | {"start_f": 180, "end_f": 240}]
+    args = {"base_rev": before["rev"], "patch": [{"id": row["id"], "ranges": ranges}]}
+    result = await mcp.call_tool("save_outline", args)
+    assert result.is_error and "00:03–00:04" in text_of(result)
+    assert "00:01–00:02" not in text_of(result)
+    assert outline.load(companion) == before
+
+    _, images = split_content(await mcp.call_tool("get_source_frames", {"recording": "4", "frames": [180]}))
+    assert len(images) == 1
+    result = await mcp.call_tool("save_outline", args)
+    assert not result.is_error
+    assert outline.load(companion)["segments"][0]["ranges"] == ranges
 
 
 def image_frame_code(image, tmp_path: Path) -> int:
