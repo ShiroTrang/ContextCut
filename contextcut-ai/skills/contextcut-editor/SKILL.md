@@ -7,16 +7,17 @@ description: Dựng video gaming trong ContextCut (fork Kdenlive) qua MCP server
 
 # ContextCut editor
 
-ContextCut là app dựng video gaming của Nhan. Dùng MCP server `contextcut` để đọc và sửa timeline đang mở. Trả lời bằng tiếng Việt.
+Dùng MCP `contextcut` để dựng video gaming trên timeline đang mở của Nhan. Trả lời bằng tiếng Việt.
 
-- Gọi `get_editor_state` trước mọi việc. Thời gian là **frame nguyên** theo fps của project; mọi khoảng là nửa mở `[start_f, end_f)`.
-- Sửa: đọc `revision` → `validate_operations` → `apply_operations(ops, base_revision, label "AI: …")`. Một đợt là một bước undo (Ctrl+Z hoàn tác cả đợt); sửa chen ngang → `conflict`: đọc lại rồi gửi lại. Op: `list_operations`; id nguồn: `list_sources`.
-- `transcribe` + `analyze_moments` → `get_job` → `find_moments`. Xem hình quanh ứng viên, đọc `get_outline` rồi đề xuất bằng `save_outline`. Nhan duyệt trong dock Dàn ý AI. Chỉ dựng đoạn `approved`, mỗi đoạn một đợt rồi lưu `built`.
+- Gọi `get_editor_state` trước. Dùng **frame nguyên** theo fps project và khoảng nửa mở `[start_f, end_f)`.
+- Đọc `revision` → `validate_operations` → `apply_operations(ops, base_revision, label "AI: …")`. Ctrl+Z hoàn tác cả đợt. Gặp `conflict` thì đọc lại rồi gửi lại. Tra op bằng `list_operations`, id nguồn bằng `list_sources`.
+- `transcribe` + `analyze_moments` → `get_job` → `find_moments`. Xem hình, đọc `get_outline` rồi đề xuất bằng `save_outline`. Nhan duyệt trong dock Dàn ý AI. Chỉ dựng đoạn `approved`, mỗi đoạn một đợt, xong mới lưu `built`.
+- Montage hài ưu tiên tiếng hét thật của nhóm, có thể ngắt đúng phách đổi cảnh. Xem `patterns/beat-montage`.
 - Đọc `get_transcript` theo khoảng. Dùng `add_subtitles` cho phụ đề hoặc op `caption` có `speaker` cho câu đắt.
 - `get_source_frames` (≤ 12 ảnh/lần) xem bản ghi. `render_frames` tự kiểm sau khi dựng.
 - Nhan duyệt sẵn SFX, meme SFX Myinstants (Vine Boom…). Xem `workflow`.
 - Xuất chỉ khi người dùng bảo: `export` → họ bấm "Xuất" trong app (không bấm thay) → `get_job` → báo `checks`. Mở project khác: `open_project`.
-- Trước khi đề xuất dựng, đọc `get_guide("workflow")` và `get_guide("editing-rules")`; phong cách gaming: `get_guide("styles/gaming")`. Mục lục: `get_guide()`.
+- Trước khi đề xuất, đọc `get_guide("workflow")`, `get_guide("editing-rules")` và `get_guide("styles/gaming")`. Mục lục ở `get_guide()`.
 - Không bịa lời thoại hay sự kiện chưa nghe, chưa xem; chỗ suy đoán thì nói rõ.
 - Lỗi "Mở ContextCut trước (…)": nhờ người dùng mở app/project rồi gọi lại; đừng gọi lặp.
 
@@ -31,7 +32,7 @@ Người dùng quay buổi chơi bằng OBS, kéo vào ContextCut, rồi nhờ a
 3. Gọi `find_moments` với `kinds`, `min_score` và khoảng frame cần đọc. `said` là lời quanh khoảnh khắc. Đọc `get_transcript(on="source", words=true)` theo khoảng khi cần mốc từng từ. Trước khi đưa cảnh chết, quái xuất hiện hay ai đó ngã vào dàn ý hoặc montage, dùng `get_source_frames(recording, frames)` quanh mốc để xác nhận, tối đa 12 ảnh/lần. Nếu giữ ứng viên chưa xác nhận trong dàn ý, ghi "chưa xem hình" trong `reason`. Đoạn `beat_montage` thì không được bỏ qua bước này: mỗi khoảng là một khoảnh khắc đã xem hình (≤ 6 giây quanh mốc), `note` ghi thấy gì trên màn; không có khoảnh khắc nào thấy rõ thì đừng đề xuất montage.
    `save_outline` từ chối khoảng mới của đoạn `beat_montage` nếu chưa xem ít nhất một frame trong khoảng bằng `get_source_frames` trong phiên này.
 4. Gọi `get_outline` rồi `save_outline(outline, base_rev)` với `rev` vừa đọc (`null` khi tạo mới). Mỗi đoạn mới có `status="proposed"`, vai trò, kiểu dựng, POV, lý do và khoảng frame nguồn. Với `irony_cut`, đọc `patterns/irony-cut` và ghi hai khoảng riêng cho câu dẫn và cảnh phản bác ở mốc muộn hơn. Với `beat_montage`, đọc `games` để nhận diện nhân vật và `patterns/beat-montage` để chọn khung. Báo Nhan duyệt trong dock **Dàn ý AI**.
-5. Đọc lại dàn ý, chỉ dựng đoạn `approved`. Mỗi đoạn dùng một đợt `apply_operations` nhãn `AI: đoạn N — …`. Đoạn montage áp dụng qua `beat_montage` với cùng kiểu nhãn (xem `patterns/beat-montage`).
+5. Đọc lại dàn ý, chỉ dựng đoạn `approved`. Mỗi đoạn dùng một đợt `apply_operations` nhãn `AI: đoạn N — …`. Đoạn montage áp dụng qua `beat_montage` với cùng kiểu nhãn. Khi dựng tiếng hét riêng theo `patterns/beat-montage`, thêm một đợt tiếng có nhãn riêng, báo cả hai bước undo và nghe lại trước khi đánh dấu `built`.
 6. Dùng `render_frames` ở điểm cắt, zoom và chỗ đặt chữ để tự kiểm. Đoạn dựng xong thì gọi `save_outline(patch=[{id, status: "built", built: {label, batch_id}}], base_rev=rev)`. Đừng gửi lại cả dàn ý để sửa một đoạn. Gặp `conflict` thì đọc lại dàn ý rồi gửi patch với `rev` mới.
 
 ### Đọc khoảnh khắc
@@ -114,7 +115,9 @@ Lỗi nặng nhất là **video thiếu tự nhiên**: chuyển cảnh hay chuy�
 ### Cắt và chuyển POV
 
 1. **Chỉ chuyển khi có lý do.** Mỗi lần cắt sang cảnh khác hay chuyển POV, ghi một câu lý do (trường `reason` của op, hoặc trong dàn ý).
-2. **Để khoảnh khắc diễn ra trọn vẹn rồi mới chuyển.** Hành động xong, phản ứng xong (cười, la, câu thoại nói hết) mới cắt.
+2. **Mặc định giữ khoảnh khắc trọn vẹn.** Chờ hết hành động, câu thoại và phản ứng rồi mới cắt.
+
+   **Ngoại lệ cho montage hài khi bị hù hoặc trúng đòn.** Ưu tiên giữ tiếng hét thật của Nhan và bạn bè trong chính pha đó. Cho thấy cú đánh, để người xem nghe rõ tiếng hét đang lên rồi **ngắt giữa tiếng hét đúng phách chuyển cảnh** nếu cú ngắt làm cảnh hài hơn. Ví dụ, nghe rõ “Anh ơi! Anh ơi! Á—” rồi cắt thẳng sang cảnh kế. Vẫn giữ trọn câu dẫn, lời thoại có nghĩa và tràng cười. Chọn chỗ đắt, đừng ép cảnh nào cũng phải hét. Xem `patterns/beat-montage`.
 3. **Nhân trước, quả sau.** Ví dụ Among Us, người quay là imposter: POV người quay lúc "sực" bạn B, chờ "sực" xong và tràng cười xong, rồi mới sang POV bạn B bị "sực". Đảo vai thì đảo thứ tự.
 4. **Song song thì kể trọn từng mạch.** Ví dụ Minecraft: kể trọn đoạn người quay và bạn A sống chết giữ nhà ban đêm (có thể kèm meme hợp cảnh), sau đó mới sang POV bạn B với thẻ chữ **"Trong lúc đó:"**: B đang thong thả đào tài nguyên dưới hang. Giá trị nằm ở sự tương phản. Xem `patterns/meanwhile`.
 5. **Kiểm mép nguồn `in_f` và `out_f` khi chèn bản ghi.** MCP chặn ba trường hợp sau.
@@ -355,6 +358,6 @@ Client không hiện ảnh thì mở file theo đường dẫn trong phần ch�
 - styles/gaming: Phong cách gaming (funny moments). Funny moments nhiều người chơi kiểu nhóm CKG (HK15, Sangtraan): bố cục, phụ đề câu đắt, meme, thay facecam, nhịp, Minecraft.
 - patterns/irony-cut: Cú cắt mỉa (irony cut). Giữ trọn câu tự tin rồi cắt thẳng sang cảnh chứng minh điều ngược lại.
 - patterns/meanwhile: Hai mạch song song ("Trong lúc đó:"). Kể trọn một mạch rồi chuyển sang mạch song song tương phản của người khác, mở bằng thẻ chữ "Trong lúc đó:".
-- patterns/beat-montage: Montage theo phách. Xếp khoảnh khắc cùng loại theo phách nhạc, xem trước rồi áp dụng trong một bước undo.
+- patterns/beat-montage: Montage theo phách. Cắt hình theo phách và đặt tiếng hét thật của nhóm để ngắt đúng lúc chuyển cảnh hài.
 - patterns/reaction-zoom: Zoom phản ứng thay facecam. Không có facecam, nên nhấn phản ứng bằng zoom vào gameplay (op zoom), phụ đề to, SFX hoặc meme; tự kiểm bằng render_frames.
 - patterns/subtitles: Phụ đề đầy đủ và câu đắt. Hai kiểu phụ đề (đầy đủ trên track phụ đề, câu đắt trên track Chữ), timing theo từ, style theo người nói, khi nào dùng.

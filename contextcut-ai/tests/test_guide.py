@@ -35,6 +35,16 @@ def test_editing_rules_cover_design_8_6():
         assert phrase in body, phrase
 
 
+def test_scream_cut_guidance():
+    pattern = "patterns/beat-montage"
+    assert pattern in guide.instructions()
+    rules = guide.find_topic("editing-rules").body
+    assert pattern in rules and "tiếng hét" in rules and "tràng cười" in rules
+    montage = guide.find_topic(pattern).body
+    for phrase in ["track_map", "audio_stream", "at_f = end_f - (out_f - in_f)", "allow_cut", "gain_db"]:
+        assert phrase in montage, phrase
+
+
 def test_software_explains_frames():
     body = guide.find_topic("software").body
     for phrase in ["[start_f, end_f)", "base_revision", "stale_cursor", "frame × den / num", "linked"]:

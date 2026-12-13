@@ -10,7 +10,9 @@ Lỗi nặng nhất là **video thiếu tự nhiên**: chuyển cảnh hay chuy�
 ## Cắt và chuyển POV
 
 1. **Chỉ chuyển khi có lý do.** Mỗi lần cắt sang cảnh khác hay chuyển POV, ghi một câu lý do (trường `reason` của op, hoặc trong dàn ý).
-2. **Để khoảnh khắc diễn ra trọn vẹn rồi mới chuyển.** Hành động xong, phản ứng xong (cười, la, câu thoại nói hết) mới cắt.
+2. **Mặc định giữ khoảnh khắc trọn vẹn.** Chờ hết hành động, câu thoại và phản ứng rồi mới cắt.
+
+   **Ngoại lệ cho montage hài khi bị hù hoặc trúng đòn.** Ưu tiên giữ tiếng hét thật của Nhan và bạn bè trong chính pha đó. Cho thấy cú đánh, để người xem nghe rõ tiếng hét đang lên rồi **ngắt giữa tiếng hét đúng phách chuyển cảnh** nếu cú ngắt làm cảnh hài hơn. Ví dụ, nghe rõ “Anh ơi! Anh ơi! Á—” rồi cắt thẳng sang cảnh kế. Vẫn giữ trọn câu dẫn, lời thoại có nghĩa và tràng cười. Chọn chỗ đắt, đừng ép cảnh nào cũng phải hét. Xem `patterns/beat-montage`.
 3. **Nhân trước, quả sau.** Ví dụ Among Us, người quay là imposter: POV người quay lúc "sực" bạn B, chờ "sực" xong và tràng cười xong, rồi mới sang POV bạn B bị "sực". Đảo vai thì đảo thứ tự.
 4. **Song song thì kể trọn từng mạch.** Ví dụ Minecraft: kể trọn đoạn người quay và bạn A sống chết giữ nhà ban đêm (có thể kèm meme hợp cảnh), sau đó mới sang POV bạn B với thẻ chữ **"Trong lúc đó:"**: B đang thong thả đào tài nguyên dưới hang. Giá trị nằm ở sự tương phản. Xem `patterns/meanwhile`.
 5. **Kiểm mép nguồn `in_f` và `out_f` khi chèn bản ghi.** MCP chặn ba trường hợp sau.

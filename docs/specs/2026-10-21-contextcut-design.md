@@ -216,7 +216,8 @@ Tài liệu cho bạn bè cần có phần "cài OBS như Nhan", vì nó quyết
 ### 8.6 Quy tắc chuyển cảnh và chuyển POV **[Nhan chốt bằng ví dụ]**
 
 - **Chỉ chuyển khi có lý do.** Mỗi lần chuyển POV, AI ghi một câu lý do vào đợt sửa.
-- **Để khoảnh khắc diễn ra trọn vẹn rồi mới chuyển.** Hành động xong, phản ứng xong (cười, la, câu thoại nói hết) mới cắt.
+- **Mặc định giữ khoảnh khắc trọn vẹn.** Chờ hết hành động, câu thoại và phản ứng rồi mới chuyển.
+- **Ngoại lệ cho montage hài khi bị hù hoặc trúng đòn** (Nhan chốt 14/12/2026). Ưu tiên tiếng hét thật của người quay và bạn bè trong cùng pha. Sau khi thấy nguyên nhân và nghe rõ phản ứng, có thể ngắt giữa tiếng hét đúng phách chuyển cảnh để gây cười. Giữ trọn lời thoại có nghĩa và tràng cười. Xem `contextcut-ai/guide/patterns/beat-montage.md`.
 - **Nhân trước, quả sau.** Ví dụ Among Us, khi Nhan là imposter:
   1. POV của Nhan lúc "sực" bạn B, chờ "sực" xong và tràng cười xong;
   2. rồi mới sang POV bạn B bị "sực".

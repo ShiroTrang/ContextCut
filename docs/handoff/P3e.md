@@ -51,6 +51,10 @@ Project 60 fps dài 813 frame. Đoạn dẫn lấy tiếng mix và hình từ [6
 
 Nhan đã xác nhận xuất bản checkpoint trong app. Tệp `ContextCut - Content Warning - P3 Checkpoint.mp4` nằm trong thư mục Videos trên máy Nhan, ngoài repo. Xuất bằng NVENC từ bản gốc, H.264 1080p60 và AAC stereo 48 kHz, 41,4 MB. Sáu kiểm tra sau xuất đều đạt, đủ 813 frame và độ lệch đầu hình/tiếng bằng 0 ms.
 
+## Bản v2 có tiếng hét — 4,5/5
+
+Ngày 14/12/2026, Nhan chấm **4,5/5** cho v2 sau khi chấm **4,2/5** cho bản qua cổng. Hai tệp có cùng luồng hình và cùng đoạn Can Can. V2 thêm ba clip Mic của Nhan và hai clip Game có giọng bạn bè trong một đợt riêng trên A1. Tiếng của từng pha được dịch để ngắt giữa tiếng hét ở các frame 344, 455, 579, 702 và 813. Bản xuất v2 giữ đủ 813 frame và qua cả sáu kiểm tra. Quy tắc cho các lần sau nằm trong [mẫu montage](../../contextcut-ai/guide/patterns/beat-montage.md).
+
 ## Mốc từ
 
 `c284d8fca8` bù 0,28 giây cho Parakeet, bỏ tiếng ngắn hơn 80 ms khi tinh chỉnh biên lời. `3a518225fc` xử lý từ kéo qua khoảng lặng khi vùng tiếng nói và năng lượng đều xác nhận. Trường hợp mơ hồ giữ nguyên. Lưu mốc gốc ở `raw_start` hoặc `raw_end`.

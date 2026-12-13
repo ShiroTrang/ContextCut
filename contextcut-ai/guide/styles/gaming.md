@@ -26,6 +26,7 @@ Thành phẩm thường dài 14–55 phút.
 
 - Cắt đoạn chết mạnh tay nhưng giữ trọn khoảnh khắc (`editing-rules`).
 - Chuỗi sự kiện cùng loại (chết liên tiếp, đào được đồ hiếm): `patterns/beat-montage`.
+- Khi bị hù hoặc trúng đòn, ưu tiên tiếng hét thật của cả nhóm. Có thể cắt phăng giữa tiếng “Á—” đúng phách đổi cảnh để gây cười. Xem `patterns/beat-montage` để đặt tiếng riêng.
 - Câu tự tin bị thực tế phản bác ngay sau đó: `patterns/irony-cut`.
 - Hai mạch song song tương phản: `patterns/meanwhile`.
 
@@ -37,7 +38,7 @@ Thành phẩm thường dài 14–55 phút.
 ## Mặc định
 
 - Chế độ Duyệt.
-- Lời người quay (Mic) và bạn bè (Discord) quan trọng nhất; nhạc nền luôn nhỏ hơn lời.
+- Ưu tiên lời người quay (Mic) và bạn bè (Discord hoặc Game theo `track_map`). Nhạc nền luôn nhỏ hơn lời.
 - Nhắc người dùng chuyện Content ID khi dùng nhạc.
 
 Dạng series "100 ngày" (nhiều buổi quay, bộ đếm DAY N, chương theo cột mốc) để P7; chưa có hướng dẫn riêng.
