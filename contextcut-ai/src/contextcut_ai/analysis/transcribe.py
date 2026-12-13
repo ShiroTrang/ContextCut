@@ -89,9 +89,20 @@ def segment_dict(seg: asr.Segment, offset: float) -> dict[str, Any]:
     return d
 
 
-def refine_track(segments: list[dict[str, Any]], env: np.ndarray) -> None:
-    """Tinh chỉnh từ đứng sau/trước một khoảng lặng ≥ EDGE_GAP_S (đầu và cuối câu); giữ `raw_start`/`raw_end`."""
+def refine_track(segments: list[dict[str, Any]], env: np.ndarray,
+                 speech_regions: list[tuple[float, float]] | None = None) -> None:
+    """Sửa từ Parakeet phủ khoảng lặng, rồi tinh chỉnh đầu/cuối câu; giữ mốc ASR gốc."""
     words = [w for s in segments for w in s["words"]]
+    if speech_regions:
+        for i, w in enumerate(words):
+            prev_end = words[i - 1]["end"] if i else None
+            start, end = refine.refine_stretched_word(env, w["start"], w["end"], speech_regions, prev_end)
+            if start != w["start"]:
+                w.setdefault("raw_start", w["start"])
+                w["start"] = start
+            if end != w["end"]:
+                w.setdefault("raw_end", w["end"])
+                w["end"] = end
     for i, w in enumerate(words):
         prev_end = words[i - 1]["end"] if i else None
         next_start = words[i + 1]["start"] if i + 1 < len(words) else None
@@ -103,11 +114,13 @@ def refine_track(segments: list[dict[str, Any]], env: np.ndarray) -> None:
         if edge_start and start != w["start"]:
             start = max(start, prev_end if prev_end is not None else 0.0)
             if start < w["end"]:
-                w["raw_start"], w["start"] = w["start"], start
+                w.setdefault("raw_start", w["start"])
+                w["start"] = start
         if edge_end and end != w["end"]:
             end = min(end, next_start) if next_start is not None else end
             if end > w["start"]:
-                w["raw_end"], w["end"] = w["end"], end
+                w.setdefault("raw_end", w["end"])
+                w["end"] = end
     for s in segments:
         if s["words"]:
             s["start"], s["end"] = s["words"][0]["start"], s["words"][-1]["end"]
@@ -168,7 +181,8 @@ def run(params: dict[str, Any], report: Callable[..., None],
                         done += b - a
                     segments = [strip_unk(s) for s in segments]
                     kept = [s for s in segments if not is_hallucination(s)]
-                    refine_track(kept, refine.envelope(audio, SR))
+                    speech_regions = [tuple(region) for region in plan["regions"]] if model == "parakeet-ctc-vi" else None
+                    refine_track(kept, refine.envelope(audio, SR), speech_regions)
                     for s in kept:
                         s["flags"] = ["low_conf"] if any(w["p"] is not None and w["p"] < LOW_CONF for w in s["words"]) else []
                         new_segments.append({"track": track["index"], "speaker": track.get("speaker"), "start": s["start"],

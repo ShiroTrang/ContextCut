@@ -14,6 +14,11 @@ import numpy as np
 
 HOP_S = 0.01
 WIN_S = 0.02
+STRETCHED_WORD_MIN_S = 2.0
+WORD_SILENCE_MIN_S = 1.0
+WORD_VOICE_MAX_S = 1.2
+WORD_EDGE_S = 0.4
+VAD_PAD_S = 0.2
 
 
 def envelope(audio: np.ndarray, sr: int = 16000, hop_s: float = HOP_S, win_s: float = WIN_S) -> np.ndarray:
@@ -25,6 +30,55 @@ def envelope(audio: np.ndarray, sr: int = 16000, hop_s: float = HOP_S, win_s: fl
     idx = np.arange(n) * hop
     rms = np.sqrt((squares[idx + win] - squares[idx]) / win)
     return (20 * np.log10(rms + 1e-9)).astype(np.float32)
+
+
+def refine_stretched_word(env: np.ndarray, start: float, end: float,
+                          regions: list[tuple[float, float]], prev_end: float | None = None) -> tuple[float, float]:
+    """Co một đầu từ Parakeet khi cả năng lượng lẫn VAD xác nhận khoảng lặng dài."""
+    if end - start < STRETCHED_WORD_MIN_S or not regions:
+        return start, end
+
+    first = max(0, round(start / HOP_S))
+    last = min(len(env), round(end / HOP_S))
+    samples = env[first:last]
+    if len(samples) < round(STRETCHED_WORD_MIN_S / HOP_S):
+        return start, end
+    floor = float(np.percentile(samples, 10))
+    peak = float(np.max(samples))
+    if peak - floor < 12.0:
+        return start, end
+
+    threshold = max(floor + 12.0, peak - 25.0)
+    voiced = samples >= threshold
+    edges = np.flatnonzero(np.diff(voiced, prepend=False, append=False))
+    runs = [(a, b) for a, b in zip(edges[::2], edges[1::2]) if b - a >= round(0.08 / HOP_S)]
+    if not runs:
+        return start, end
+
+    # Đuôi từ trước đôi khi lấn qua mốc chung. Chỉ bỏ phần lấn ngắn, liền tiếng với từ trước.
+    # Khi khoảng lặng được mở ra, refine_track sẽ tinh chỉnh lại cuối từ trước.
+    tail = round(0.1 / HOP_S)
+    if (prev_end == start and len(runs) > 1 and runs[0][0] == 0 and runs[0][1] <= tail
+            and first >= tail and np.all(env[first - tail:first] >= threshold)):
+        runs = runs[1:]
+
+    onset = max(start, round((first + runs[0][0]) * HOP_S, 3))
+    offset = min(end, round((first + runs[-1][1]) * HOP_S, 3))
+    if offset - onset > WORD_VOICE_MAX_S or not any(a < offset and onset < b for a, b in regions):
+        return start, end
+
+    # VAD có thể phủ thêm đệm quanh tiếng, hoặc chạm đuôi từ liền trước/ngay sau mốc cũ.
+    if onset - start >= WORD_SILENCE_MIN_S and end - offset <= WORD_EDGE_S:
+        silence_start, silence_end = start + WORD_EDGE_S, onset - VAD_PAD_S
+        new_start, new_end = onset, end
+    elif onset - start <= WORD_EDGE_S and end - offset >= WORD_SILENCE_MIN_S:
+        silence_start, silence_end = offset + VAD_PAD_S, end - WORD_EDGE_S
+        new_start, new_end = start, offset
+    else:
+        return start, end
+    if any(a < silence_end and silence_start < b for a, b in regions):
+        return start, end
+    return new_start, new_end
 
 
 def refine_edges(env: np.ndarray, start: float, end: float, window_s: float = 0.3, hop_s: float = HOP_S,

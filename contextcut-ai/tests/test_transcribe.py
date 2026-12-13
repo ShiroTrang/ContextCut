@@ -128,6 +128,69 @@ def test_refine_ignores_short_blips_on_gated_mic():
     assert end == pytest.approx(1.99, abs=0.01)
 
 
+@pytest.mark.parametrize(("burst", "regions", "expected"), [
+    ((4.72, 4.94), [(0.5, 1.35), (4.52, 5.2)], (4.72, 5.0)),
+    ((1.08, 1.35), [(0.9, 1.55), (4.7, 5.4)], (1.0, 1.35)),
+])
+def test_refine_stretched_word_anchors_at_voiced_edge(burst, regions, expected):
+    env = refine.envelope(tone_track([burst], 6), SR)
+    assert refine.refine_stretched_word(env, 1.0, 5.0, regions) == pytest.approx(expected, abs=0.02)
+
+
+@pytest.mark.parametrize(("bursts", "regions"), [
+    ([], [(4.5, 5.2)]),  # im tiếng hoặc VAD bắt nhầm
+    ([(0.9, 5.1)], [(0.7, 5.3)]),  # tiếng kéo dài thật
+    ([(1.05, 1.22), (4.72, 4.94)], [(0.8, 1.42), (4.5, 5.2)]),  # tiếng ở cả hai phía
+    ([(2.8, 3.12)], [(2.6, 3.32)]),  # tiếng giữa từ, không thấy đầu nào đáng tin
+    ([(4.72, 4.94)], []),  # VAD không xác nhận
+    ([(4.72, 4.94)], [(2.6, 3.32), (4.5, 5.2)]),  # VAD còn thấy tiếng nơi sắp bỏ
+])
+def test_refine_stretched_word_keeps_ambiguous_interval(bursts, regions):
+    env = refine.envelope(tone_track(bursts, 6), SR)
+    assert refine.refine_stretched_word(env, 1.0, 5.0, regions) == (1.0, 5.0)
+
+
+def test_stretched_word_after_short_tail_of_previous_word():
+    # «chết» và «chưa» chung mốc ASR, tiếng «chết» còn ngân rồi mới im nhiều giây.
+    env = refine.envelope(tone_track([(0.5, 1.08), (5.6, 6.5)], 7), SR)
+    regions = [(0.3, 1.28), (5.4, 6.7)]
+    assert refine.refine_stretched_word(env, 1.0, 6.0, regions) == (1.0, 6.0)
+    words = [{"start": 0.5, "end": 1.0}, {"start": 1.0, "end": 6.0}]
+    transcribe.refine_track([{"words": words}], env, regions)
+    assert words[0]["end"] == pytest.approx(1.08, abs=0.02)
+    assert words[1]["start"] == pytest.approx(5.6, abs=0.02)
+    assert words[1]["raw_start"] == 1.0
+
+
+@pytest.mark.parametrize(("model", "start"), [("parakeet-ctc-vi", 5.6), ("large-v3", 1.0)])
+def test_rerun_cached_stretched_word(tmp_path, monkeypatch, model, start):
+    audio = tone_track([(0.55, 0.88), (5.6, 6.0), (6.02, 6.4)], 8)
+    run_params = params(tmp_path, tmp_path / "mic.wav", [{"index": 0, "role": "mic"}], model=model)
+    cache = Path(run_params["companion"]) / "analysis" / "abcd1234abcd1234" / "asr" / f"0-{model}-vi"
+    cache.mkdir(parents=True)
+    segment = Segment(0.5, 6.5, "chết chưa có", [
+        Word("chết", 0.5, 1.0, None), Word("chưa", 1.0, 6.0, None), Word("có", 6.0, 6.5, None),
+    ])
+    transcribe.write_json(cache / "plan.json", {
+        "samples": len(audio), "regions": [(0.35, 1.08), (5.4, 6.6)], "chunks": [(0.0, 7.0)],
+    })
+    chunk = cache / "chunk-0000.json"
+    transcribe.write_json(chunk, {"chunk": [0.0, 7.0], "segments": [transcribe.segment_dict(segment, 0.0)]})
+    cached_bytes = chunk.read_bytes()
+    monkeypatch.setattr(transcribe.media, "extract_audio", lambda _rec, _track, wav: write_wav(wav, audio))
+
+    def unexpected_backend(*args, **kwargs):
+        pytest.fail("chạy lại từ cache không cần nạp ASR")
+
+    transcribe.run(run_params, no_report, load_backend=unexpected_backend)
+    [seg] = load_transcript(tmp_path)["segments"]
+    prev, word, following = seg["words"]
+    assert word["w"] == "chưa" and word["start"] == pytest.approx(start, abs=0.02)
+    assert word.get("raw_start") == (1.0 if model == "parakeet-ctc-vi" else None)
+    assert prev["end"] <= word["start"] < word["end"] <= following["start"]
+    assert chunk.read_bytes() == cached_bytes
+
+
 def test_offsets_and_speakers_merged(tmp_path):
     mic = write_wav(tmp_path / "mic.wav", tone_track([(1.0, 2.0), (6.0, 7.5)], 10))
     discord = write_wav(tmp_path / "discord.wav", tone_track([(3.0, 4.5)], 10, freq=500))
