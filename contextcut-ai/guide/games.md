@@ -13,6 +13,10 @@ Chọn preset bằng `analyze_moments(recording, game=...)`. Bỏ `game` để d
 | `minecraft-create` (`minecraft`) | Dò chữ `You Died!`, `Respawn`, `Title Screen` hoặc `Slain By`. Cảnh màn hình đỏ cần sự kiện OCR xác nhận trong 3 giây. Giao diện mod có thể đổi vùng chữ. |
 | `too-deep-too-quit` (`jungle`, `tdtq`) | Tìm chữ `SPECTATOR MODE` và cảnh mất màu. Vùng và ngưỡng mới là ước đoán, cần xem khung hình để xác nhận. |
 
+## Phân biệt đồng đội và quái trong Content Warning
+
+Người chơi mặc đồ đen, mặt tròn phát sáng có màu và ký tự tự chọn. Mặt vàng, đỏ hoặc xanh sát camera có thể chỉ là đồng đội đang quay lại. So vài khung trước và sau để tìm hành động cụ thể như quái lao tới, bám vào người, màn đỏ khi trúng đòn hoặc camera đổ kèm thanh máu cạn. Mốc âm thanh và màu mặt riêng lẻ chưa đủ để gọi là quái. Nếu chỉ thấy người chơi, hành lang tối hoặc cảnh sau khi đã chết, bỏ khỏi montage hù doạ.
+
 ## Thêm game
 
 1. Trong `contextcut-ai`, chạy `python tools/preset_scan.py --recording <file> --start <giây> --end <giây> --out <thư mục>`. Đọc `text_summary.txt` để chọn vùng chữ và từ khoá.
