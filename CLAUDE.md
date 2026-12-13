@@ -75,6 +75,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File packaging\run.ps1
 - Mở app mà cache của Kdenlive (`%LOCALAPPDATA%\contextcut\cache`, proxy/thumbnail) vượt `maxcachesize` thì Kdenlive tự bật hộp **"Manage Cache Data"** lúc khởi động (modal: method sửa của cầu nối bị `busy`). Đóng bằng `WM_CLOSE` vào cửa sổ đó, hoặc nhờ Nhan dọn cache. Dock "Dàn ý AI" (P3d) lần đầu hiện **nổi** (chưa có trong bố cục đã lưu); Nhan kéo vào chỗ muốn, Kdenlive nhớ.
 - UIA trên dock/bảng Qt: nút bấm bằng `InvokePattern` theo tên (kể cả tên có dấu), chọn ô bảng bằng `SelectionItemPattern` (script mẫu trong scratchpad session P3: `uia_click.ps1`, `uia_select.ps1`).
 - `D:\ContextCut` đang được loại khỏi Windows Defender: chỉ tải từ nguồn chính thức. Nhắc Nhan gỡ loại trừ khi xong dự án.
+- Nhan đã cho phép agent tự chọn, tải MP3 và dùng SFX, meme SFX như Vine Boom từ [Myinstants Sound Effects](https://www.myinstants.com/en/categories/sound%20effects/us/) khi dựng (14/12/2026). Không cần hỏi lại từng âm. Ghi nguồn từng âm, báo nếu chưa rõ giấy phép và giữ hạn mức SFX trong `contextcut-ai/guide/editing-rules.md`. Quyền này chỉ áp dụng cho hiệu ứng âm thanh.
 
 ## Game và cách làm từ P3 (Nhan chốt 02/12/2026)
 

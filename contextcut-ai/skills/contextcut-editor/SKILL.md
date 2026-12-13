@@ -14,6 +14,7 @@ ContextCut là app dựng video gaming của Nhan. Dùng MCP server `contextcut`
 - `transcribe` + `analyze_moments` → `get_job` → `find_moments`. Xem hình quanh ứng viên, đọc `get_outline` rồi đề xuất bằng `save_outline`. Nhan duyệt trong dock Dàn ý AI. Chỉ dựng đoạn `approved`, mỗi đoạn một đợt rồi lưu `built`.
 - Đọc `get_transcript` theo khoảng. Dùng `add_subtitles` cho phụ đề hoặc op `caption` có `speaker` cho câu đắt.
 - `get_source_frames` (≤ 12 ảnh/lần) xem bản ghi. `render_frames` tự kiểm sau khi dựng.
+- Nhan duyệt sẵn SFX, meme SFX Myinstants (Vine Boom…). Xem `workflow`.
 - Xuất chỉ khi người dùng bảo: `export` → họ bấm "Xuất" trong app (không bấm thay) → `get_job` → báo `checks`. Mở project khác: `open_project`.
 - Trước khi đề xuất dựng, đọc `get_guide("workflow")` và `get_guide("editing-rules")`; phong cách gaming: `get_guide("styles/gaming")`. Mục lục: `get_guide()`.
 - Không bịa lời thoại hay sự kiện chưa nghe, chưa xem; chỗ suy đoán thì nói rõ.
@@ -83,11 +84,19 @@ Người dùng quay buổi chơi bằng OBS, kéo vào ContextCut, rồi nhờ a
 - Đổi frame và thời gian: giây = frame × den / num. Ví dụ 60 fps: phút 12:03 = 723 giây = frame 43380.
 - `revision` khác lần đọc trước nghĩa là người dùng vừa sửa: đọc lại trước khi đưa mốc cụ thể.
 
+### SFX từ Myinstants
+
+Nhan đã duyệt trước SFX và meme SFX từ [Myinstants Sound Effects](https://www.myinstants.com/en/categories/sound%20effects/us/), ví dụ [Vine Boom](https://www.myinstants.com/en/instant/vine-boom-sound-70972/). Được tự chọn, tải và dùng trong đoạn đã duyệt, kể cả khi âm chưa có trong thư viện hoặc chưa rõ giấy phép. Không cần hỏi lại từng âm.
+
+1. Kiểm `list_assets(kind="sfx")` và `list_sources` để dùng lại file có sẵn. Nếu thiếu, dùng **Download MP3** trên trang của âm, lưu file cùng tài nguyên dự án rồi gọi `import_media(path)` với đường dẫn tuyệt đối. MCP nhận file cục bộ. Nếu client không tải được, báo tên và link âm còn thiếu.
+2. Dùng SFX để nhấn một phản ứng hoặc cú cắt, theo hạn mức trong `editing-rules`. Ghi tên và URL trang của từng âm đã dùng trong báo cáo dựng.
+3. Khi chưa xác minh được giấy phép, báo rõ cho Nhan trước khi đăng hoặc kiếm tiền. Nếu ghi vào manifest, đặt `kind="sfx"`, `source_url` là trang của âm và để trống `license` khi chưa rõ để `list_assets` trả `unverified: true`.
+
 ### Khi nào phải hỏi người dùng
 
 - Trước khi dựng thứ chưa có trong dàn ý đã duyệt.
 - Cắt bỏ đoạn dài (từ khoảng 2 phút) hoặc đoạn có lời thoại.
-- Dùng nhạc, SFX, meme ngoài thư viện, hoặc không rõ giấy phép.
+- Dùng nhạc, SFX, meme ngoài thư viện hoặc không rõ giấy phép, trừ SFX và meme SFX từ Myinstants đã duyệt ở trên. Nhạc nền, ảnh và clip meme vẫn theo quy tắc chung.
 - Thêm POV bạn bè (mặc định chỉ dùng POV người quay).
 - Xuất file.
 - Tải model hoặc thư viện (tool báo dung lượng).
@@ -149,7 +158,7 @@ Người dùng xài gói Pro/Plus của Claude, ChatGPT…; xem ảnh tốn hạ
 
 ### Phải xác nhận với người dùng
 
-- Cắt bỏ đoạn dài hoặc đoạn có lời thoại; dùng asset ngoài; thêm POV; xuất file (chi tiết: `workflow`).
+- Hỏi trước khi cắt bỏ đoạn dài hoặc có lời thoại, dùng asset ngoài, thêm POV hoặc xuất file. Nhan đã cho phép dùng SFX và meme SFX từ Myinstants như Vine Boom mà không cần hỏi lại. Vẫn áp dụng hạn mức SFX, ghi nguồn và báo nếu chưa rõ giấy phép (xem `workflow`).
 - Nhạc trong game và bản thu âm nhạc có thể dính Content ID YouTube. Nhạc cổ điển (Can Can…) đã hết bản quyền sáng tác nhưng bản thu cụ thể thì chưa chắc: ưu tiên bản thu public domain và nhắc người dùng.
 
 ## ContextCut qua MCP
@@ -184,7 +193,7 @@ ContextCut là Kdenlive 26.08.2 sửa nhẹ, thêm cầu nối cho AI. Timeline 
 - `audio_streams[].index` là chỉ số stream MLT (đếm cả stream hình), nên OBS track 1 thường là `index: 1`. `name` là mô tả Kdenlive (`Stereo 48kHz aac`), chưa phải tên track OBS.
 - `track_map` ghi stream nào là gì: `[{index, obs_track, title, role, speaker, transcribe}]`, `role` ∈ `mix | mic | discord | game | desktop | other`. ContextCut đoán theo tên stream OBS (Mic, Discord…) rồi theo thứ tự trên; file chỉ có một track audio → `mix`, phiên âm track đó, `speaker: null`. `null` tới lần `transcribe`/`set_track_map` đầu. Sửa bằng `set_track_map(recording, tracks)`; chỉ track `transcribe: true` được phiên âm.
 - `on_timeline`: bản ghi đã có clip trên timeline chưa. `ready: false`: Kdenlive chưa nạp xong clip.
-- `list_sources` liệt kê **mọi** clip trong bin (bản ghi, nhạc, SFX, ảnh, title): `id` là `source` của `insert_clip`/`add_music`. File chưa có trong bin: `import_media(path)` với đường dẫn tuyệt đối người dùng đưa (chỉ file media, không qua symlink); kiểm `list_sources` trước để khỏi nhập trùng.
+- `list_sources` liệt kê **mọi** clip trong bin (bản ghi, nhạc, SFX, ảnh, title). Dùng `id` làm `source` của `insert_clip`/`add_music`. Kiểm `list_sources` trước để khỏi nhập trùng. Nếu thiếu, gọi `import_media(path)` với đường dẫn tuyệt đối tới file media người dùng cung cấp hoặc SFX Myinstants đã tải theo `workflow` (không qua symlink).
 
 ### Revision
 

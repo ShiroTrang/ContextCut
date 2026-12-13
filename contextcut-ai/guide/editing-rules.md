@@ -54,5 +54,5 @@ Người dùng xài gói Pro/Plus của Claude, ChatGPT…; xem ảnh tốn hạ
 
 ## Phải xác nhận với người dùng
 
-- Cắt bỏ đoạn dài hoặc đoạn có lời thoại; dùng asset ngoài; thêm POV; xuất file (chi tiết: `workflow`).
+- Hỏi trước khi cắt bỏ đoạn dài hoặc có lời thoại, dùng asset ngoài, thêm POV hoặc xuất file. Nhan đã cho phép dùng SFX và meme SFX từ Myinstants như Vine Boom mà không cần hỏi lại. Vẫn áp dụng hạn mức SFX, ghi nguồn và báo nếu chưa rõ giấy phép (xem `workflow`).
 - Nhạc trong game và bản thu âm nhạc có thể dính Content ID YouTube. Nhạc cổ điển (Can Can…) đã hết bản quyền sáng tác nhưng bản thu cụ thể thì chưa chắc: ưu tiên bản thu public domain và nhắc người dùng.

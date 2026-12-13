@@ -67,11 +67,19 @@ Người dùng quay buổi chơi bằng OBS, kéo vào ContextCut, rồi nhờ a
 - Đổi frame và thời gian: giây = frame × den / num. Ví dụ 60 fps: phút 12:03 = 723 giây = frame 43380.
 - `revision` khác lần đọc trước nghĩa là người dùng vừa sửa: đọc lại trước khi đưa mốc cụ thể.
 
+## SFX từ Myinstants
+
+Nhan đã duyệt trước SFX và meme SFX từ [Myinstants Sound Effects](https://www.myinstants.com/en/categories/sound%20effects/us/), ví dụ [Vine Boom](https://www.myinstants.com/en/instant/vine-boom-sound-70972/). Được tự chọn, tải và dùng trong đoạn đã duyệt, kể cả khi âm chưa có trong thư viện hoặc chưa rõ giấy phép. Không cần hỏi lại từng âm.
+
+1. Kiểm `list_assets(kind="sfx")` và `list_sources` để dùng lại file có sẵn. Nếu thiếu, dùng **Download MP3** trên trang của âm, lưu file cùng tài nguyên dự án rồi gọi `import_media(path)` với đường dẫn tuyệt đối. MCP nhận file cục bộ. Nếu client không tải được, báo tên và link âm còn thiếu.
+2. Dùng SFX để nhấn một phản ứng hoặc cú cắt, theo hạn mức trong `editing-rules`. Ghi tên và URL trang của từng âm đã dùng trong báo cáo dựng.
+3. Khi chưa xác minh được giấy phép, báo rõ cho Nhan trước khi đăng hoặc kiếm tiền. Nếu ghi vào manifest, đặt `kind="sfx"`, `source_url` là trang của âm và để trống `license` khi chưa rõ để `list_assets` trả `unverified: true`.
+
 ## Khi nào phải hỏi người dùng
 
 - Trước khi dựng thứ chưa có trong dàn ý đã duyệt.
 - Cắt bỏ đoạn dài (từ khoảng 2 phút) hoặc đoạn có lời thoại.
-- Dùng nhạc, SFX, meme ngoài thư viện, hoặc không rõ giấy phép.
+- Dùng nhạc, SFX, meme ngoài thư viện hoặc không rõ giấy phép, trừ SFX và meme SFX từ Myinstants đã duyệt ở trên. Nhạc nền, ảnh và clip meme vẫn theo quy tắc chung.
 - Thêm POV bạn bè (mặc định chỉ dùng POV người quay).
 - Xuất file.
 - Tải model hoặc thư viện (tool báo dung lượng).
