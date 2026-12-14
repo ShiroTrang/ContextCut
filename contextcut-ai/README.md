@@ -4,7 +4,7 @@ Tiến trình riêng, nói chuyện với app ContextCut đang mở qua WebSocke
 
 Project uv, Python 3.11, `mcp==2.3.0`. Tài liệu thiết kế: `docs/specs/2026-10-21-contextcut-design.md` §9–10; kế hoạch: `docs/plans/P1.md`.
 
-## Có gì (P1–P3)
+## Có gì (P1–P4a)
 
 | Đường dẫn | Việc |
 | --- | --- |
@@ -22,6 +22,8 @@ Project uv, Python 3.11, `mcp==2.3.0`. Tài liệu thiết kế: `docs/specs/202
 | `src/contextcut_ai/{assets,montage}.py`, `analysis/beats.py` | `list_assets`, `detect_beats`, `beat_montage` chọn nhạc, dò phách, xem trước và dựng montage trong một bước undo |
 | `src/contextcut_ai/outline.py` | `get_outline`, `save_outline` lưu dàn ý có `rev`, dùng chung với dock Dàn ý AI để Nhan duyệt |
 | `src/contextcut_ai/cutcheck.py` | Kiểm mép chèn bản ghi trong `validate_operations`, `apply_operations` và `beat_montage` |
+| `src/contextcut_ai/pov.py`, `analysis/pov_job.py`, `analysis/pov_sync.py` | `register_pov`, `list_povs`, `sync_pov` lưu góc quay, đo lệch âm thanh trên CPU (NumPy và SciPy trong extra `moments`) hoặc nhận cặp mốc tay |
+| `tools/p4_fixture.py` | Tạo hai video thử từ hai luồng âm thanh OBS với độ lệch biết trước, xem `docs/handoff/P4a.md` |
 | `guide/` | Hướng dẫn cho agent, **nguồn duy nhất** (tiếng Việt, front matter `title`/`summary`/`order`) |
 | `skills/contextcut-editor/SKILL.md`, `skills/AGENTS-snippet.md` | Sinh từ `guide/` (đừng sửa tay) |
 | `scripts/gen_agent_docs.py` | Sinh lại hai file trên (`--check` để kiểm) |

@@ -37,6 +37,17 @@ ContextCut là Kdenlive 26.08.2 sửa nhẹ, thêm cầu nối cho AI. Timeline 
 - `on_timeline`: bản ghi đã có clip trên timeline chưa. `ready: false`: Kdenlive chưa nạp xong clip.
 - `list_sources` liệt kê **mọi** clip trong bin (bản ghi, nhạc, SFX, ảnh, title). Dùng `id` làm `source` của `insert_clip`/`add_music`. Kiểm `list_sources` trước để khỏi nhập trùng. Nếu thiếu, gọi `import_media(path)` với đường dẫn tuyệt đối tới file media người dùng cung cấp hoặc SFX Myinstants đã tải theo `workflow` (không qua symlink).
 
+## Góc quay của bạn bè (P4a)
+
+Mặc định chỉ dùng POV của Nhan. Chỉ thêm góc quay khi Nhan yêu cầu. Lưu project trước để có thư mục đi kèm chứa `pov.json`.
+
+1. `list_povs()` đọc tên, màu, thư mục và kết quả đồng bộ gần nhất. `register_pov(name, color, folder?)` dùng màu `#RRGGBB`. Có thể đăng ký tên trước rồi bổ sung đường dẫn tuyệt đối khi nhận được video. Đổi thư mục sẽ xóa liên kết đồng bộ cũ. Bỏ qua folder thì giữ liên kết.
+2. `sync_pov(name)` chạy nền trên CPU. Khi có nhiều bản ghi, chỉ rõ `recording` là id bản ghi của Nhan từ `list_recordings`, `friend_file` là tên file ngay trong thư mục của bạn. Theo dõi bằng `get_job(job_id, wait_s=50)`.
+3. Công cụ ưu tiên Discord rồi thử Mix. Dùng `main_stream` và `friend_stream` để chọn chỉ số audio tuyệt đối nếu tiếng chung nằm ở track khác. Khi không khớp, hỏi Nhan một mốc chung nhìn thấy trên cả hai nguồn. Gọi lại `sync_pov` với cả `main_f` và `friend_f` theo fps project, bỏ hai tham số stream. Không tự đoán mốc. Kiểm lại ở đầu và cuối đoạn nếu độ trễ cuộc gọi thay đổi.
+4. Job thành công trả `result.sync` với `offset_s`, `offset_f` và `fps`. **Giây nguồn bạn = giây nguồn Nhan + offset_s**. Ví dụ nguồn Nhan ở giây 40 và nguồn bạn ở giây 35 cho offset −5 giây. Sau khi cắt, cần đổi frame timeline về nguồn Nhan qua clip tương ứng trước khi cộng độ lệch. Nếu job thất bại, `list_povs` vẫn giữ lần thành công trước. Kiểm lại đúng file trước khi dùng.
+
+P4a mới lưu dữ liệu đồng bộ. Các tool này giữ nguyên bin và timeline.
+
 ## Revision
 
 - Mọi kết quả đọc có `revision`. Khác lần trước nghĩa là timeline có thể đã đổi (người dùng sửa, undo, redo, đổi sequence hay project). Chỉ so bằng; giá trị không có thứ tự.
@@ -188,3 +199,4 @@ Client không hiện ảnh thì mở file theo đường dẫn trong phần ch�
 | `list_assets` | Thư viện nhạc/SFX/meme của máy (id, giấy phép, tag) | **bây giờ** |
 | `detect_beats` | Dò phách (job nền, cache theo file nhạc) | **bây giờ** |
 | `beat_montage` | Xếp khoảnh khắc lên phách, cắt đúng phách ±1 frame; `preview` trước, áp dụng một bước undo | **bây giờ** |
+| `register_pov`, `list_povs`, `sync_pov` | Khai báo góc quay và đồng bộ hai file nguồn bằng âm thanh hoặc cặp mốc tay | **bây giờ** |

@@ -37,9 +37,10 @@ def text_of(result) -> str:
 
 READ_TOOLS = {"get_editor_state", "get_timeline", "list_recordings", "list_sources", "get_guide", "list_operations",
               "validate_operations", "get_job", "get_transcript", "get_source_frames", "get_contact_sheet",
-              "render_frames", "get_viewer_frame", "get_outline", "find_moments", "list_assets"}
+              "render_frames", "get_viewer_frame", "get_outline", "find_moments", "list_assets", "list_povs"}
 EDIT_TOOLS = {"apply_operations", "undo_batch", "add_markers", "import_media", "set_track_map", "cancel_job", "transcribe",
-              "add_subtitles", "export", "open_project", "save_outline", "analyze_moments", "detect_beats", "beat_montage"}
+              "add_subtitles", "export", "open_project", "save_outline", "analyze_moments", "detect_beats", "beat_montage",
+              "register_pov", "sync_pov"}
 
 
 async def test_lists_tools(mcp):
@@ -60,6 +61,58 @@ async def test_lists_tools(mcp):
     for op in ["cut_range", "split", "trim", "move", "insert_clip", "add_music", "title_card", "caption"]:
         assert op in tools["apply_operations"].description, op
     assert "styles/gaming" in tools["get_guide"].description
+
+
+async def test_pov_workflow(mcp, bridge, tmp_path, monkeypatch):
+    monkeypatch.setenv("CONTEXTCUT_DATA_DIR", str(tmp_path / "data"))
+    state = bridge.responses["get_editor_state"]
+    state["project"]["companion_dir"] = None
+    assert (await mcp.call_tool("list_povs", {})).is_error
+    state["project"]["companion_dir"] = str(tmp_path / "test.contextcut")
+    assert json.loads(text_of(await mcp.call_tool("list_povs", {})))["povs"] == []
+    args = {"name": "Hải", "color": "#FA7811"}
+    entry = json.loads(text_of(await mcp.call_tool("register_pov", args)))
+    assert entry["folder"] is None and entry["sync"] is None
+    missing = await mcp.call_tool("sync_pov", {"name": "Hải"})
+    assert missing.is_error and "thư mục source" in text_of(missing)
+    folder = tmp_path / "Hải"
+    folder.mkdir()
+    main = make_frame_code_video(tmp_path / "Nhan.mkv", seconds=1, size=(160, 90))
+    make_frame_code_video(folder / "Hải.mkv", seconds=2, size=(160, 90))
+    bridge.responses["list_recordings"]["recordings"][0]["path"] = str(main)
+    assert not (await mcp.call_tool("register_pov", args | {"folder": str(folder)})).is_error
+    result = await mcp.call_tool("sync_pov", {"name": "Hải", "main_f": 0, "friend_f": 30})
+    job_id = json.loads(text_of(result))["job_id"]
+    done = json.loads(text_of(await mcp.call_tool("get_job", {"job_id": job_id, "wait_s": 20})))
+    assert done["status"] == "done", done
+    assert done["result"]["sync"]["offset_s"] == 0.5
+    assert json.loads(text_of(await mcp.call_tool("list_povs", {})))["povs"] == [done["result"]]
+    assert {method for method, _ in bridge.calls} == {"get_editor_state", "list_recordings"}
+
+
+async def test_pov_audio_worker(mcp, bridge, tmp_path, monkeypatch):
+    pytest.importorskip("scipy.fft")
+    monkeypatch.setenv("CONTEXTCUT_DATA_DIR", str(tmp_path / "data"))
+    bridge.responses["get_editor_state"]["project"]["companion_dir"] = str(tmp_path / "test.contextcut")
+    folder = tmp_path / "An"
+    folder.mkdir()
+    main = tmp_path / "main.mkv"
+    bridge.responses["list_recordings"]["recordings"][0]["path"] = str(main)
+    for path, start in [(main, 0), (folder / "an.mkv", 2.25)]:
+        subprocess.run([paths.find_tool("ffmpeg"), "-v", "error", "-f", "lavfi", "-i", "color=s=32x32:r=10:d=12",
+                        "-f", "lavfi", "-i", "anoisesrc=r=16000:d=15:seed=42", "-af",
+                        f"atrim=start={start},asetpts=PTS-STARTPTS", "-t", "12", "-c:v", "ffv1", "-c:a", "flac",
+                        str(path)], check=True)
+    args = {"name": "An", "color": "#147FAB", "folder": str(folder)}
+    assert not (await mcp.call_tool("register_pov", args)).is_error
+    result = await mcp.call_tool("sync_pov", {"name": "An"})
+    job_id = json.loads(text_of(result))["job_id"]
+    done = json.loads(text_of(await mcp.call_tool("get_job", {"job_id": job_id, "wait_s": 30})))
+    assert done["status"] == "done", done
+    sync = done["result"]["sync"]
+    assert sync["method"] == "audio" and sync["offset_f"] == -135
+    assert sync["offset_s"] == pytest.approx(-2.25, abs=0.001)
+    assert json.loads(text_of(await mcp.call_tool("list_povs", {})))["povs"] == [done["result"]]
 
 
 async def test_get_editor_state_passthrough(mcp, bridge):

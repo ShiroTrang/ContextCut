@@ -29,8 +29,8 @@ from pydantic import Field, ValidationError
 
 from . import __version__, assets, captions, cutcheck, exporter, game_presets, guide, jobs, media, moments, montage
 from . import outline as outline_file
-from . import paths, trackmap, transcript, vision
-from .analysis import asr, beats
+from . import paths, pov, trackmap, transcript, vision
+from .analysis import asr, beats, pov_job
 from .bridge_client import BridgeClient
 from .errors import BridgeError, RpcError, agent_message
 
@@ -481,6 +481,52 @@ def build_server(bridge: BridgeClient | None = None) -> MCPServer:
                 if known and known["path"] == rec.get("path"):
                     rec["track_map"] = known["track_map"]
         return compact(result)
+
+    @read_tool
+    async def list_povs() -> str:
+        """Các góc quay đã đăng ký trong project và lần đồng bộ thành công gần nhất theo từng người."""
+        try:
+            return compact(await asyncio.to_thread(pov.load, await companion()))
+        except (pov.PovError, OSError) as e:
+            raise ToolError(str(e)) from e
+
+    @tool(PROJECT_DATA)
+    async def register_pov(
+        name: Annotated[str, Field(min_length=1, description="Tên người chơi do Nhan cung cấp")],
+        color: Annotated[str, Field(description="Màu viền #RRGGBB")],
+        folder: Annotated[str | None, Field(min_length=1, description="Thư mục tuyệt đối chứa video của bạn")] = None,
+    ) -> str:
+        """Chỉ thêm POV khi Nhan yêu cầu. Có thể đăng ký trước khi có video. Đổi thư mục sẽ bỏ kết quả sync cũ."""
+        try:
+            return compact(await asyncio.to_thread(pov.register, await companion(), name, color, folder))
+        except (pov.PovError, OSError) as e:
+            raise ToolError(str(e)) from e
+
+    @tool(ADDITIVE)
+    async def sync_pov(
+        name: Annotated[str, Field(min_length=1, description="Tên đã register_pov")],
+        recording: Annotated[str | None, Field(min_length=1, description="Id bản ghi Nhan nếu có nhiều file")] = None,
+        friend_file: Annotated[str | None, Field(min_length=1, description="Tên video trong folder nếu có nhiều file")] = None,
+        main_stream: Annotated[int | None, Field(ge=0, strict=True, description="Index audio tuyệt đối nguồn Nhan")] = None,
+        friend_stream: Annotated[int | None, Field(ge=0, strict=True, description="Index audio tuyệt đối nguồn bạn")] = None,
+        main_f: Annotated[int | None, Field(ge=0, strict=True, description="Mốc tay nguồn Nhan theo fps project")] = None,
+        friend_f: Annotated[int | None, Field(ge=0, strict=True, description="Cùng sự kiện ở nguồn bạn theo fps project")] = None,
+    ) -> str:
+        """Đo lệch tiếng hai nguồn hoặc dùng cặp mốc tay do Nhan chọn. Trả job_id cho get_job.
+        Thời gian nguồn bạn bằng thời gian nguồn Nhan cộng offset_s. Giữ nguyên timeline."""
+        state = await bridge_call("get_editor_state")
+        comp = await companion(state)
+        try:
+            entry = await asyncio.to_thread(pov.get, comp, name)
+            recordings = await all_recordings()
+            if await companion() != comp:
+                raise ToolError("Project đã đổi, kiểm tra lại danh sách POV.")
+            params = await asyncio.to_thread(pov_job.prepare, comp, entry, recordings, state["profile"]["fps"],
+                                             recording, friend_file, main_stream, friend_stream, main_f, friend_f)
+            job = jobs.submit("sync_pov", params)
+            return compact({"job_id": job["id"], "status": job["status"]})
+        except (pov.PovError, OSError) as e:
+            raise ToolError(str(e)) from e
 
     @read_tool
     async def list_sources(

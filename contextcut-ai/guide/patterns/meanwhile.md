@@ -5,7 +5,7 @@ order: 21
 ---
 # Hai mạch song song ("Trong lúc đó:")
 
-Trạng thái: khung (guide v0). Cần POV bạn bè (P4) và `title_card` (P1c); trước đó chỉ đề xuất bằng chữ.
+P4a hỗ trợ đăng ký và đồng bộ file của bạn bè. Đọc mục “Góc quay của bạn bè” trong `software`. Khi chưa có op chuyển góc, ghi đề xuất vào dàn ý.
 
 ## Khi dùng
 
@@ -21,9 +21,9 @@ Hai người chơi làm hai việc khác nhau cùng lúc và hai mạch tương 
 ## Lưu ý
 
 - Chỉ chuyển khi mạch A đã xong một nhịp trọn vẹn (`editing-rules`).
-- POV bạn bè chỉ thêm khi người dùng yêu cầu. Chưa có source thì đặt placeholder "POV <tên> — chờ source"; mốc chuyển lưu theo timeline của người quay, nên source đến muộn không phải dựng lại.
+- Chỉ thêm POV bạn bè khi người dùng yêu cầu. Chưa có source thì đăng ký tên và màu, ghi mốc chờ theo timeline của người quay. Có source thì kiểm xem thời gian đã khớp ở cả hai đầu đoạn.
 - Mạch B phải thật sự diễn ra cùng lúc với mạch A; không dùng "Trong lúc đó:" cho chuyện xảy ra lúc khác.
 
 ## Tool cần
 
-`title_card` (P1c), `register_pov`, `sync_pov`, `pov_placeholder`, `pov_switch` (P4).
+`title_card` (P1c), `register_pov`, `list_povs`, `sync_pov` (P4a). Hai op `pov_placeholder` và `pov_switch` dự kiến ở P4b.
