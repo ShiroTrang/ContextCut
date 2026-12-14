@@ -54,6 +54,8 @@ def _check(data: dict) -> None:
         raise PovError("schema phải là 1.")
     if not isinstance(data.get("povs"), list) or not isinstance(data.get("decisions"), list):
         raise PovError("povs và decisions phải là danh sách.")
+    if not all(isinstance(decision, dict) for decision in data["decisions"]):
+        raise PovError("Mỗi quyết định POV phải là một đối tượng.")
 
     seen = set()
     for entry in data["povs"]:
@@ -227,3 +229,24 @@ def save_sync(companion: Path, name: str, base_rev: int, sync: dict) -> dict:
         entry.update(sync=sync | {"offset_s": float(sync["offset_s"])}, rev=base_rev + 1)
         _write(companion, data)
     return entry
+
+
+def decisions(timeline: dict) -> list[dict]:
+    """Đọc mốc thực của các title POV trên sequence, kể cả sau Ctrl+Z và mở lại."""
+    sequence = timeline["sequence"]["uuid"]
+    return [{"sequence": sequence, "pov": item["pov"], "start_f": item["start_f"], "end_f": item["end_f"],
+             "type": "pov_placeholder" if item["pov_waiting"] else "pov_switch", "reason": item["pov_reason"]}
+            for item in timeline["items"] if item.get("pov")]
+
+
+def with_decisions(data: dict, timeline: dict) -> dict:
+    other = [d for d in data["decisions"] if d.get("sequence") != timeline["sequence"]["uuid"]]
+    return data | {"decisions": other + decisions(timeline)}
+
+
+def save_decisions(companion: Path, timeline: dict) -> None:
+    """Chỉ cập nhật sequence đang sửa, giữ các bản ghi và job đồng bộ khác."""
+    with _edit(companion) as data:
+        updated = with_decisions(data, timeline)
+        if updated != data:
+            _write(companion, updated)

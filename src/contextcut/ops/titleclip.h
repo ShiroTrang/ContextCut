@@ -14,13 +14,15 @@ namespace ContextCut {
 
 enum class TitleStyle { CardBlack, CardDim, CaptionBottom, CaptionTop, CaptionPop };
 
-/** @brief Text clips for title_card and caption: standard Kdenlive title clips (kdenlivetitle producer + xmldata), so stock Kdenlive
-    opens and edits them in its titler. */
+/** @brief Standard Kdenlive title clips (kdenlivetitle producer + xmldata) for cards, captions and POVs. */
 namespace TitleClip {
 
 /** @brief kdenlivetitle document: centred text in Segoe UI bold, sized and placed for @p style on a @p frame sized canvas;
     @p color (#RRGGBB) replaces the style's text colour. */
 QString xml(const QString &text, TitleStyle style, QSize frame, int duration, const QString &color = QString());
+
+/** @brief A colour-framed POV title, with a transparent overlay or an opaque waiting card. The root records the POV and reason. */
+QString povXml(const QString &pov, const QString &color, QSize frame, int duration, bool placeholder, const QString &reason);
 
 /** @brief Adds a title clip of @p duration frames to the bin root. The producer is built here, so the clip is ready at once and
     can be inserted in the same batch (ClipCreator::createTitleClip loads it asynchronously instead). */

@@ -27,6 +27,7 @@
 #include <QHash>
 #include <QRegularExpression>
 #include <QSet>
+#include <QXmlStreamReader>
 #include <algorithm>
 #include <mlt++/MltTractor.h>
 #include <climits>
@@ -202,7 +203,7 @@ QJsonObject clipObject(const std::shared_ptr<TimelineItemModel> &timeline, int c
             effects.append(name);
         }
     }
-    return {{QStringLiteral("id"), cid},
+    QJsonObject item{{QStringLiteral("id"), cid},
             {QStringLiteral("kind"), QStringLiteral("clip")},
             {QStringLiteral("track"), tid},
             {QStringLiteral("start_f"), position},
@@ -216,6 +217,22 @@ QJsonObject clipObject(const std::shared_ptr<TimelineItemModel> &timeline, int c
             {QStringLiteral("content"), timeline->isAudioTrack(tid) ? QStringLiteral("audio") : QStringLiteral("video")},
             {QStringLiteral("linked"), partner >= 0 ? QJsonValue(partner) : QJsonValue(QJsonValue::Null)},
             {QStringLiteral("effects"), effects}};
+    // The title follows native undo, redo, trims and project saves. Its actual
+    // position is authoritative, even if the sidecar is from an older edit.
+    if (const auto bin = OpValidator::sourceClip(timeline->getClipBinId(cid)); bin && bin->clipType() == ClipType::Text && bin->statusReady()) {
+        QXmlStreamReader xml(bin->getProducerProperty(QStringLiteral("xmldata")));
+        if (xml.readNextStartElement() && xml.name() == QLatin1String("kdenlivetitle")) {
+            const auto attrs = xml.attributes();
+            const bool waiting = attrs.hasAttribute(QStringLiteral("contextcut-pov-waiting"));
+            const QString name = attrs.value(waiting ? QStringLiteral("contextcut-pov-waiting") : QStringLiteral("contextcut-pov-label")).toString();
+            if (!name.isEmpty()) {
+                item.insert(QStringLiteral("pov"), name);
+                item.insert(QStringLiteral("pov_waiting"), waiting);
+                item.insert(QStringLiteral("pov_reason"), attrs.value(QStringLiteral("contextcut-pov-reason")).toString());
+            }
+        }
+    }
+    return item;
 }
 
 QJsonObject compositionObject(const std::shared_ptr<TimelineItemModel> &timeline, int id, int tid)

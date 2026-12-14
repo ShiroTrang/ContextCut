@@ -5,7 +5,7 @@ order: 21
 ---
 # Hai mạch song song ("Trong lúc đó:")
 
-P4a hỗ trợ đăng ký và đồng bộ file của bạn bè. Đọc mục “Góc quay của bạn bè” trong `software`. Khi chưa có op chuyển góc, ghi đề xuất vào dàn ý.
+Đọc mục “Góc quay của bạn bè” trong `software`. Xác nhận sự kiện trên cả hai góc trước khi chuyển. Khi thiếu file, dùng `pov_placeholder` cho khoảng đã được duyệt.
 
 ## Khi dùng
 
@@ -26,4 +26,4 @@ Hai người chơi làm hai việc khác nhau cùng lúc và hai mạch tương 
 
 ## Tool cần
 
-`title_card` (P1c), `register_pov`, `list_povs`, `sync_pov` (P4a). Hai op `pov_placeholder` và `pov_switch` dự kiến ở P4b.
+`title_card` (P1c), `register_pov`, `list_povs`, `sync_pov` (P4a) và hai op `pov_placeholder`, `pov_switch` (P4b).

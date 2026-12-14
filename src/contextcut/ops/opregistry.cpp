@@ -76,6 +76,18 @@ QList<OpSpec> buildSpecs()
     ParamSpec rampOut = frame(QStringLiteral("ramp_out_f"), false, QStringLiteral("Frames to zoom back out before end_f (default 0 = cut back at end_f)"));
     rampOut.defaultValue = 0;
 
+    const ParamSpec pov = text(QStringLiteral("pov"), true, 0, QStringLiteral("Registered POV name"));
+    const ParamSpec povColor = text(QStringLiteral("color"), true, 7, QStringLiteral("Registered POV colour #RRGGBB"));
+    const ParamSpec povStart = frame(QStringLiteral("start_f"), true, QStringLiteral("First frame on the main timeline"));
+    const ParamSpec povEnd = frame(QStringLiteral("end_f"), true, QStringLiteral("Timeline frame after the range (> start_f)"));
+    const ParamSpec povReason = text(QStringLiteral("reason"), true, 500, reason.description);
+    ParamSpec allowCut = text(QStringLiteral("allow_cut"), false, 500, QStringLiteral("Reason for deliberately crossing a protected cut point"));
+    allowCut.min = 1;
+    ParamSpec povTrack = track(QStringLiteral("track"), false, QStringLiteral("Visible unlocked video track for the POV (default V2)"));
+    povTrack.defaultValue = QStringLiteral("V2");
+    ParamSpec povLabelTrack = track(QStringLiteral("label_track"), false, QStringLiteral("Visible unlocked video track above track (default V3)"));
+    povLabelTrack.defaultValue = QStringLiteral("V3");
+
     return {
         {QStringLiteral("cut_range"),
          QStringLiteral("Remove [start_f, end_f) from every unlocked track and close the gap (ripple delete); guides after it move back when no "
@@ -127,6 +139,13 @@ QList<OpSpec> buildSpecs()
                  QStringLiteral("bottom/top: position; pop: big yellow text in the upper third")),
           text(QStringLiteral("color"), false, 7, QStringLiteral("Text colour #RRGGBB instead of the style's (e.g. per speaker)")), uppercase, label,
           reason}},
+        {QStringLiteral("pov_placeholder"),
+         QStringLiteral("Place a waiting title for the POV over [start_f, end_f) on a free video track"),
+         {pov, povStart, povEnd, povColor, povTrack, povReason, allowCut}},
+        {QStringLiteral("pov_switch"),
+         QStringLiteral("Place synced POV video and a coloured border with a label over [start_f, end_f); replace a matching waiting title when present"),
+         {pov, povStart, povEnd, povColor, povTrack, povLabelTrack, source,
+          frame(QStringLiteral("in_f"), true, QStringLiteral("First synced frame in the POV source (project fps)")), povReason, allowCut}},
         {QStringLiteral("add_subtitles"),
          QStringLiteral("Add lines to the sequence's subtitle track (created if missing); created = the new subtitle ids"),
          {items, subtitleLayer, reason}},

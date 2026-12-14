@@ -29,7 +29,7 @@ from pydantic import Field, ValidationError
 
 from . import __version__, assets, captions, cutcheck, exporter, game_presets, guide, jobs, media, moments, montage
 from . import outline as outline_file
-from . import paths, pov, trackmap, transcript, vision
+from . import paths, pov, pov_edit, trackmap, transcript, vision
 from .analysis import asr, beats, pov_job
 from .bridge_client import BridgeClient
 from .errors import BridgeError, RpcError, agent_message
@@ -50,6 +50,8 @@ OPS_SUMMARY = (
     "add_music{source,at_f,in_f?,out_f?,track?,gain_db?}; "
     "title_card{text,start_f,end_f,track?,style=black|dim} thẻ chữ toàn màn hình; "
     "caption{text,start_f,end_f,speaker?,track?,style=bottom|top|pop}; "
+    "pov_placeholder{pov,start_f,end_f,reason,track=V2}; pov_switch{pov,start_f,end_f,reason,main_track=V1,"
+    "track=V2,label_track=V3,allow_cut?} giữ tiếng gốc, cần sync_pov và nhập video bạn vào bin; "
     "zoom{start_f,end_f,scale=1.2,focus_x,focus_y (0…1, điểm đứng yên),ramp_in_f?,ramp_out_f=0,ease=out|in|linear|smooth,"
     "track?} zoom vào gameplay trong một clip. "
     "Clip có tiếng đi cặp (linked) được cắt/dời cùng. Schema đầy đủ: list_operations."
@@ -246,9 +248,20 @@ def build_server(bridge: BridgeClient | None = None) -> MCPServer:
     async def enrich_ops(ops: list[dict[str, Any]]) -> tuple[list[dict], list[dict], dict]:
         enriched, snapped = await enrich_captions(ops)
         cuts = {"errors": [], "warnings": []}
-        if any(op.get("type") == "insert_clip" for op in enriched):
+        has_pov = any(op.get("type") in ("pov_placeholder", "pov_switch") for op in enriched)
+        if has_pov or any(op.get("type") == "insert_clip" for op in enriched):
             state = await bridge_call("get_editor_state")
-            cuts = await check_cuts(enriched, state, await all_sources())
+            sources = await all_sources()
+            if has_pov:
+                timeline = await whole_timeline()
+                comp = await companion(state)
+                if state["revision"] != timeline["revision"] or comp != await companion():
+                    raise ToolError("Project hoặc timeline vừa thay đổi, đọc lại trước khi chuyển POV.")
+                try:
+                    enriched = await asyncio.to_thread(pov_edit.enrich, comp, enriched, timeline, sources)
+                except (pov.PovError, OSError) as e:
+                    raise ToolError(str(e)) from e
+            cuts = await check_cuts(enriched, state, sources)
         sent = [{key: value for key, value in op.items() if key != "allow_cut"} for op in enriched]
         return sent, snapped, cuts
 
@@ -486,7 +499,11 @@ def build_server(bridge: BridgeClient | None = None) -> MCPServer:
     async def list_povs() -> str:
         """Các góc quay đã đăng ký trong project và lần đồng bộ thành công gần nhất theo từng người."""
         try:
-            return compact(await asyncio.to_thread(pov.load, await companion()))
+            comp = await companion()
+            data = await asyncio.to_thread(pov.load, comp)
+            if data["povs"]:
+                data = pov.with_decisions(data, await whole_timeline())
+            return compact(data)
         except (pov.PovError, OSError) as e:
             raise ToolError(str(e)) from e
 
@@ -758,7 +775,27 @@ def build_server(bridge: BridgeClient | None = None) -> MCPServer:
     @read_tool
     async def list_operations() -> str:
         """Danh mục op sửa timeline và schema tham số (kiểu, bắt buộc, khoảng, mặc định). Đọc trước lần sửa đầu."""
-        return await call("list_operations")
+        result = await bridge_call("list_operations")
+        for spec in result.get("ops", []):
+            if spec["type"] in ("pov_placeholder", "pov_switch"):
+                for key in ("color", "source", "in_f"):
+                    spec["params"].pop(key, None)
+                if spec["type"] == "pov_switch":
+                    spec["params"]["main_track"] = {"type": "track", "default": "V1", "required": False,
+                                                    "description": "Track hình của Nhan để đổi sang thời gian nguồn"}
+        return compact(result)
+
+    pov_batches = {}
+
+    async def mirror_pov(comp: Path, result: dict) -> None:
+        # Batch đã chạy. Lỗi ghi dữ liệu phụ không được khiến agent gửi lại op.
+        try:
+            timeline = await whole_timeline()
+            if timeline["revision"] != result["revision"] or await companion() != comp:
+                raise pov.PovError("Project hoặc timeline đã thay đổi.")
+            await asyncio.to_thread(pov.save_decisions, comp, timeline)
+        except (pov.PovError, OSError, ToolError) as e:
+            result.setdefault("warnings", []).append({"code": "pov_save_failed", "message": str(e)})
 
     @tool(READ_ONLY, OPS_SUMMARY)
     async def validate_operations(ops: OpList) -> str:
@@ -783,11 +820,15 @@ def build_server(bridge: BridgeClient | None = None) -> MCPServer:
         tự điền style theo người nói và bắt mép về đầu/cuối từ trong transcript (snapped cho biết đã dời gì)."""
         ops, snapped, cuts = await enrich_ops(ops)
         require_valid_cuts(cuts)
+        comp = await companion() if any(op.get("type") in ("pov_placeholder", "pov_switch") for op in ops) else None
         try:
             result = await bridge.call("apply_operations",
                                        present(ops=ops, base_revision=base_revision, label=label, reason=reason), resend=False)
         except (BridgeError, RpcError) as e:
             raise ToolError(agent_message(e)) from e
+        if comp:
+            pov_batches[result["batch_id"]] = comp
+            await mirror_pov(comp, result)
         return compact(result | {"warnings": result["warnings"] + cuts["warnings"]}
                        | ({"snapped": snapped} if snapped else {}))
 
@@ -810,7 +851,10 @@ def build_server(bridge: BridgeClient | None = None) -> MCPServer:
     ) -> str:
         """Hoàn tác đợt sửa của chính mình, chỉ khi nó còn là bước undo trên cùng (như Ctrl+Z một lần).
         Người dùng đã sửa thêm thì bị từ chối: nhờ người dùng tự hoàn tác."""
-        return await call("undo_batch", {"batch_id": batch_id}, resend=False)
+        result = await bridge_call("undo_batch", {"batch_id": batch_id}, resend=False)
+        if comp := pov_batches.pop(batch_id, None):
+            await mirror_pov(comp, result)
+        return compact(result)
 
     @tool(ADDITIVE)
     async def import_media(

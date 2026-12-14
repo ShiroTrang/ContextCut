@@ -48,6 +48,8 @@ struct Op
     int audioTrack{-1};
     int audioStream{-1};
     int outF{-1};
+    int labelTrack{-1};
+    int placeholder{-1};
 
     bool has(const QString &name) const;
     int frame(const QString &name) const;

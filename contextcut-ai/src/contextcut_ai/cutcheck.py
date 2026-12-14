@@ -21,6 +21,10 @@ def check(ops: list[dict[str, Any]], recordings: dict[str, str], companion: Path
     min_shot_f = round(MIN_SHOT_S * fps)
 
     for index, op in enumerate(ops):
+        if op.get("type") == "pov_switch":
+            # POV là lớp hình. Âm thanh của Nhan vẫn liền mạch.
+            op = op | {"type": "insert_clip", "audio": False,
+                       "out_f": op["in_f"] + op["end_f"] - op["start_f"]}
         if op.get("type") != "insert_clip":
             continue
         source, start, end = op.get("source"), op.get("in_f"), op.get("out_f")

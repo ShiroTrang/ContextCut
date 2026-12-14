@@ -371,6 +371,57 @@ bool caption(const std::shared_ptr<TimelineItemModel> &timeline, const Op &op, F
     return addText(timeline, op, style, text, undo, redo, outcome, op.string(QStringLiteral("color")));
 }
 
+bool addPov(const std::shared_ptr<TimelineItemModel> &timeline, const Op &op, Fun &undo, Fun &redo, OpOutcome &outcome)
+{
+    const bool waiting = op.type == QLatin1String("pov_placeholder");
+    const int start = op.frame(QStringLiteral("start_f"));
+    const int duration = op.frame(QStringLiteral("end_f")) - start;
+    if (op.placeholder >= 0 && !step(undo, redo, [&](Fun &u, Fun &r) {
+            // requestItemDeletion deletes an entire group, including a temporary selection group.
+            return !TimelineAccess::groups(*timeline).isInGroup(op.placeholder) && timeline->requestItemDeletion(op.placeholder, u, r, true);
+        })) {
+        return fail(outcome, QStringLiteral("track"), QStringLiteral("Kdenlive could not remove the waiting POV title"));
+    }
+    if (!waiting) {
+        int video = -1;
+        if (!placeClip(timeline, op.string(QStringLiteral("source")), op.frame(QStringLiteral("in_f")), op.outF, PlaylistState::VideoOnly, -1,
+                       op.track, start, undo, redo, video)) {
+            return fail(outcome, QStringLiteral("track"), QStringLiteral("Kdenlive could not place the synced POV video"));
+        }
+        outcome.created << video;
+    }
+
+    const QString pov = op.string(QStringLiteral("pov"));
+    const QString name = (waiting ? QStringLiteral("POV %1 — chờ source") : QStringLiteral("POV %1")).arg(pov);
+    QString xml = TitleClip::povXml(pov, op.string(QStringLiteral("color")), pCore->getCurrentFrameSize(), duration, waiting,
+                                   op.string(QStringLiteral("reason")));
+    const QString trackField = waiting ? QStringLiteral("track") : QStringLiteral("label_track");
+    if (xml.isEmpty()) {
+        return fail(outcome, trackField, QStringLiteral("Kdenlive could not prepare the POV title"));
+    }
+    if (waiting) {
+        QDomDocument doc;
+        if (!doc.setContent(xml)) {
+            return fail(outcome, trackField, QStringLiteral("Kdenlive could not prepare the waiting title"));
+        }
+        QDomElement root = doc.documentElement();
+        root.setAttribute(QStringLiteral("contextcut-pov-start"), start);
+        root.setAttribute(QStringLiteral("contextcut-pov-track"), timeline->getTrackTagById(op.track));
+        xml = doc.toString();
+    }
+    QString binId;
+    if (!step(undo, redo, [&](Fun &u, Fun &r) { return TitleClip::addToBin(xml, duration, name, binId, u, r); })) {
+        return fail(outcome, trackField, QStringLiteral("Kdenlive could not create the POV title"));
+    }
+    const int titleTrack = waiting ? op.track : op.labelTrack;
+    int title = -1;
+    if (!placeClip(timeline, binId, 0, duration, PlaylistState::VideoOnly, -1, titleTrack, start, undo, redo, title)) {
+        return fail(outcome, trackField, QStringLiteral("Kdenlive could not place the POV title on %1").arg(timeline->getTrackTagById(titleTrack)));
+    }
+    outcome.created << title;
+    return true;
+}
+
 bool addSubtitles(const std::shared_ptr<TimelineItemModel> &timeline, const Op &op, Fun &undo, Fun &redo, OpOutcome &outcome)
 {
     if (!timeline->hasSubtitleModel()) {
@@ -534,6 +585,7 @@ OpFn find(const QString &type)
                                           {QStringLiteral("trim"), trim},            {QStringLiteral("move"), move},
                                           {QStringLiteral("insert_clip"), insertClip}, {QStringLiteral("add_music"), addMusic},
                                           {QStringLiteral("title_card"), titleCard}, {QStringLiteral("caption"), caption},
+                                          {QStringLiteral("pov_placeholder"), addPov}, {QStringLiteral("pov_switch"), addPov},
                                           {QStringLiteral("add_subtitles"), addSubtitles}, {QStringLiteral("clear_subtitles"), clearSubtitles},
                                           {QStringLiteral("zoom"), zoom}};
     return ops.value(type, nullptr);

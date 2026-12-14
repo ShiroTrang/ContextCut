@@ -198,7 +198,7 @@ ContextCut là Kdenlive 26.08.2 sửa nhẹ, thêm cầu nối cho AI. Timeline 
 - `on_timeline`: bản ghi đã có clip trên timeline chưa. `ready: false`: Kdenlive chưa nạp xong clip.
 - `list_sources` liệt kê **mọi** clip trong bin (bản ghi, nhạc, SFX, ảnh, title). Dùng `id` làm `source` của `insert_clip`/`add_music`. Kiểm `list_sources` trước để khỏi nhập trùng. Nếu thiếu, gọi `import_media(path)` với đường dẫn tuyệt đối tới file media người dùng cung cấp hoặc SFX Myinstants đã tải theo `workflow` (không qua symlink).
 
-### Góc quay của bạn bè (P4a)
+### Góc quay của bạn bè (P4)
 
 Mặc định chỉ dùng POV của Nhan. Chỉ thêm góc quay khi Nhan yêu cầu. Lưu project trước để có thư mục đi kèm chứa `pov.json`.
 
@@ -207,7 +207,8 @@ Mặc định chỉ dùng POV của Nhan. Chỉ thêm góc quay khi Nhan yêu c�
 3. Công cụ ưu tiên Discord rồi thử Mix. Dùng `main_stream` và `friend_stream` để chọn chỉ số audio tuyệt đối nếu tiếng chung nằm ở track khác. Khi không khớp, hỏi Nhan một mốc chung nhìn thấy trên cả hai nguồn. Gọi lại `sync_pov` với cả `main_f` và `friend_f` theo fps project, bỏ hai tham số stream. Không tự đoán mốc. Kiểm lại ở đầu và cuối đoạn nếu độ trễ cuộc gọi thay đổi.
 4. Job thành công trả `result.sync` với `offset_s`, `offset_f` và `fps`. **Giây nguồn bạn = giây nguồn Nhan + offset_s**. Ví dụ nguồn Nhan ở giây 40 và nguồn bạn ở giây 35 cho offset −5 giây. Sau khi cắt, cần đổi frame timeline về nguồn Nhan qua clip tương ứng trước khi cộng độ lệch. Nếu job thất bại, `list_povs` vẫn giữ lần thành công trước. Kiểm lại đúng file trước khi dùng.
 
-P4a mới lưu dữ liệu đồng bộ. Các tool này giữ nguyên bin và timeline.
+5. Khi chờ video, đặt `pov_placeholder` trên track hình trống. Khi có video, dùng `list_sources` kiểm bin và `import_media` nếu thiếu. Xem cả hai nguồn quanh mốc chuyển. Chọn `pov_switch` đúng tên, track và khoảng chờ, hoặc đặt thẳng ở chỗ trống. Cần một track hình trống phía trên cho nhãn. Chỉ lấy hình của bạn, giữ nguyên tiếng đã dựng. Ghi rõ lý do cho cả hai op.
+6. Đọc lại `list_povs` và `get_timeline` sau khi sửa tay. Mốc chuyển là frame timeline. Mỗi khoảng phải nằm trong một clip 1× của Nhan. Tránh clip đổi tốc độ theo thời gian (Time Remapping). Kiểm hình qua `render_frames` ngay trước, trong và sau cú chuyển. Nếu thấy `pov_save_failed` thì kiểm timeline trước, vì batch đã áp dụng.
 
 ### Revision
 
@@ -231,6 +232,8 @@ P4a mới lưu dữ liệu đồng bộ. Các tool này giữ nguyên bin và ti
 | `trim` | `clip_id`, `start_f?`, `end_f?` | Đặt mép mới trên timeline; điểm vào nguồn dời theo mép trái |
 | `move` | `clip_id`, `at_f`, `track?` | Dời clip (cả clip cặp) tới `at_f`; chỗ đích phải trống |
 | `insert_clip` | `source`, `in_f`, `out_f`, `track`, `at_f`, `audio_track?`, `audio_stream?`, `audio?`, `gain_db?`, `allow_cut?` | Đặt khoảng nguồn `[in_f, out_f)` vào chỗ trống. Track video nhận hình, tiếng vào `audio_track` (mặc định là track đối xứng). Track audio chỉ nhận tiếng. `allow_cut` ghi lý do chấp nhận điểm cắt (xem `editing-rules`) |
+| `pov_placeholder` | `pov`, `start_f`, `end_f`, `reason`, `track?` | Khung chờ trên track hình, mặc định V2. Đăng ký tên và màu trước. |
+| `pov_switch` | `pov`, `start_f`, `end_f`, `reason`, `main_track?`, `track?`, `label_track?`, `allow_cut?` | V1 là nguồn Nhan, V2 là hình bạn, V3 cho nhãn và viền theo mặc định. MCP tự tính mốc nguồn và màu. Đoạn dưới 1,5 giây cần lý do ngoại lệ trong `allow_cut`. |
 | `add_music` | `source`, `at_f`, `in_f?`, `out_f?`, `track?`, `gain_db?` | Phần tiếng của nguồn lên track `Nhạc`/`Music` (hoặc `track`), `gain_db` -60…20 |
 | `title_card` | `text`, `start_f`, `end_f`, `track?`, `style?` | Thẻ chữ toàn màn hình (`black` nền đen, `dim` nền mờ), vd. "Trong lúc đó:" |
 | `caption` | `text`, `start_f`, `end_f`, `speaker?`, `track?`, `style?`, `color?`, `uppercase?`, `label?` | Câu đắt chữ viền đen (`bottom`, `top`) hoặc vàng to (`pop`); `color` `#RRGGBB`, `uppercase` in hoa, `label` thêm "<speaker>: ". Có `speaker` mà bỏ trống ba trường kia thì MCP server điền theo người nói (`speakers.json`) và bắt mép về đầu/cuối từ (`snap: false` để tắt) |
@@ -341,7 +344,7 @@ Client không hiện ảnh thì mở file theo đường dẫn trong phần ch�
 | `get_guide` | Đọc hướng dẫn này theo topic | **bây giờ** |
 | `list_sources` | Mọi clip trong bin (nhạc, ảnh, title, bản ghi): id làm `source` | **bây giờ** |
 | `list_operations`, `validate_operations` | Danh mục op + schema; kiểm một đợt không đổi gì | **bây giờ** |
-| `apply_operations` | Sửa timeline, mỗi đợt một bước undo nhãn `AI: …`; op `cut_range`, `split`, `trim`, `move`, `insert_clip`, `add_music`, `title_card`, `caption`, `add_subtitles`, `clear_subtitles`, `zoom` | **bây giờ** |
+| `apply_operations` | Sửa timeline, mỗi đợt một bước undo nhãn `AI: …`. Có `cut_range`, `split`, `trim`, `move`, `insert_clip`, `add_music`, `title_card`, `caption`, `add_subtitles`, `clear_subtitles`, `zoom`, `pov_placeholder`, `pov_switch` | **bây giờ** |
 | `add_markers`, `undo_batch` | Thêm marker; hoàn tác đợt vừa áp dụng | **bây giờ** |
 | `import_media` | Nhập file media (nhạc, SFX, video, ảnh) vào bin | **bây giờ** |
 | `set_track_map` | Sửa sơ đồ track audio của bản ghi (stream nào là Mic, Discord, game) | **bây giờ** |

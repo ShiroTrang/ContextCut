@@ -13,6 +13,7 @@
 #include "opregistry.h"
 #include "timelineaccess.h"
 
+#include <QDomDocument>
 #include <QRegularExpression>
 #include <QSet>
 #include <climits>
@@ -529,6 +530,110 @@ bool checkText(const std::shared_ptr<TimelineItemModel> &timeline, Op &op, OpIss
            checkFree(timeline, op, op.track, op.frame(QStringLiteral("start_f")), op.frame(QStringLiteral("end_f")), QStringLiteral("start_f"), error);
 }
 
+bool checkPovTrack(const std::shared_ptr<TimelineItemModel> &timeline, const Op &op, const QString &field, int &track, OpIssue &error)
+{
+    track = OpValidator::resolveTrack(timeline, op.params.value(field), error);
+    if (track < 0) {
+        error.field = field;
+        return false;
+    }
+    if (!checkKind(timeline, op, track, false, field, error) || !checkUnlocked(timeline, op, track, field, error)) {
+        return false;
+    }
+    if (TimelineAccess::track(*timeline, track)->isHidden()) {
+        error = issue(op, field, QStringLiteral("track %1 is hidden").arg(trackLabel(timeline, track)));
+        return false;
+    }
+    return true;
+}
+
+bool isWaitingPov(const std::shared_ptr<TimelineItemModel> &timeline, const Op &op, int id, int start, int end)
+{
+    if (!timeline->isClip(id) || timeline->getClipPosition(id) != start || timeline->getClipPlaytime(id) != end - start ||
+        timeline->getClipIn(id) != 0 || timeline->getClipSpeed(id) != 1.0 || TimelineAccess::clip(*timeline, id)->hasTimeRemap() ||
+        timeline->getClipState(id).first != PlaylistState::VideoOnly || OpValidator::groupRoot(timeline, id) >= 0) {
+        return false;
+    }
+    const auto [startMix, endMix] = TimelineAccess::track(*timeline, op.track)->getMixInfo(id);
+    if (startMix.firstClipId >= 0 || endMix.firstClipId >= 0) {
+        return false;
+    }
+    const auto bin = OpValidator::sourceClip(timeline->getClipBinId(id));
+    const QString pov = op.string(QStringLiteral("pov"));
+    if (!bin || !bin->statusReady() || bin->clipType() != ClipType::Text || bin->clipName() != QStringLiteral("POV %1 — chờ source").arg(pov)) {
+        return false;
+    }
+    const auto effects = timeline->getClipEffectStackModel(id);
+    const auto binEffects = bin->getEffectStack();
+    if ((effects && effects->rowCount() > 0) || (binEffects && binEffects->rowCount() > 0)) {
+        return false;
+    }
+    // Kdenlive's title editor regenerates this XML when the user edits the title, dropping the marker.
+    QDomDocument xml;
+    if (!xml.setContent(bin->getProducerProperty(QStringLiteral("xmldata")))) {
+        return false;
+    }
+    const QDomElement title = xml.documentElement();
+    return title.tagName() == QLatin1String("kdenlivetitle") && title.attribute(QStringLiteral("contextcut-pov-waiting")) == pov &&
+           title.attribute(QStringLiteral("contextcut-pov-start")) == QString::number(start) &&
+           title.attribute(QStringLiteral("contextcut-pov-track")) == timeline->getTrackTagById(op.track) &&
+           title.attribute(QStringLiteral("duration")) == QString::number(end - start);
+}
+
+bool checkPov(const std::shared_ptr<TimelineItemModel> &timeline, Op &op, OpIssue &error)
+{
+    const QString track = QStringLiteral("track");
+    if (!checkPovTrack(timeline, op, track, op.track, error)) {
+        return false;
+    }
+    const int start = op.frame(QStringLiteral("start_f"));
+    const int end = op.frame(QStringLiteral("end_f"));
+    if (op.type == QLatin1String("pov_placeholder")) {
+        return checkFree(timeline, op, op.track, start, end, track, error);
+    }
+
+    const QString labelTrack = QStringLiteral("label_track");
+    if (!checkPovTrack(timeline, op, labelTrack, op.labelTrack, error)) {
+        return false;
+    }
+    if (timeline->getTrackPosition(op.labelTrack) <= timeline->getTrackPosition(op.track)) {
+        error = issue(op, labelTrack, QStringLiteral("label_track must be above the POV video track"));
+        return false;
+    }
+    if (!checkFree(timeline, op, op.labelTrack, start, end, labelTrack, error)) {
+        return false;
+    }
+
+    const QString source = QStringLiteral("source");
+    const QString inF = QStringLiteral("in_f");
+    const QString binId = op.string(source);
+    const auto bin = OpValidator::sourceClip(binId);
+    if (!bin || !bin->statusReady() || !bin->hasVideo() || (bin->clipType() != ClipType::Video && bin->clipType() != ClipType::AV)) {
+        error = issue(op, source, QStringLiteral("bin clip \"%1\" must be a loaded video recording").arg(binId));
+        return false;
+    }
+    const qint64 out = qint64(op.frame(inF)) + (end - start);
+    const qint64 sourceLength = qint64(bin->frameDuration());
+    if (out > INT_MAX || out > sourceLength) {
+        error = issue(op, inF,
+                      QStringLiteral("POV source range [%1, %2) is past the end of \"%3\" (%4 frames)")
+                          .arg(op.frame(inF)).arg(out).arg(binId).arg(sourceLength));
+        return false;
+    }
+    op.outF = int(out);
+
+    op.placeholder = occupant(timeline, op.track, start, end);
+    if (op.placeholder < 0) {
+        return true;
+    }
+    if (!isWaitingPov(timeline, op, op.placeholder, start, end)) {
+        error = issue(op, track, QStringLiteral("item %1 on %2 overlaps the range; expected an unedited waiting title for %3 with the same range")
+                                     .arg(op.placeholder).arg(trackLabel(timeline, op.track), op.string(QStringLiteral("pov"))));
+        return false;
+    }
+    return checkFree(timeline, op, op.track, start, end, track, error, {op.placeholder});
+}
+
 /** Clips a zoom picks by default: picture from a file or a sequence, not a title or a colour. */
 bool zoomableClip(const std::shared_ptr<TimelineItemModel> &timeline, int cid)
 {
@@ -643,8 +748,13 @@ bool checkParamValue(const ParamSpec &spec, const QJsonValue &value, QString &me
         const QString text = value.toString();
         if (!value.isString() || text.trimmed().size() < int(spec.min) || (spec.max > 0 && text.size() > int(spec.max)) ||
             (spec.type == ParamType::Source && text.trimmed().isEmpty())) {
-            message = spec.type == ParamType::Source ? QStringLiteral("%1 must be a bin clip id string").arg(spec.name)
-                                                     : QStringLiteral("%1 must be a string of %2..%3 characters").arg(spec.name).arg(spec.min).arg(spec.max);
+            if (spec.type == ParamType::Source) {
+                message = QStringLiteral("%1 must be a bin clip id string").arg(spec.name);
+            } else if (spec.max > 0) {
+                message = QStringLiteral("%1 must be a string of %2..%3 characters").arg(spec.name).arg(spec.min).arg(spec.max);
+            } else {
+                message = QStringLiteral("%1 must be a nonblank string").arg(spec.name);
+            }
             return false;
         }
         return true;
@@ -813,6 +923,9 @@ bool checkState(const std::shared_ptr<TimelineItemModel> &timeline, Op &op, OpIs
     }
     if (op.type == QLatin1String("title_card") || op.type == QLatin1String("caption")) {
         return checkText(timeline, op, error, warnings);
+    }
+    if (op.type == QLatin1String("pov_placeholder") || op.type == QLatin1String("pov_switch")) {
+        return checkPov(timeline, op, error);
     }
     if (op.type == QLatin1String("add_subtitles")) {
         return checkAddSubtitles(timeline, op, error);

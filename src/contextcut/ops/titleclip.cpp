@@ -12,6 +12,8 @@
 #include <QDomDocument>
 #include <QFont>
 #include <QFontMetricsF>
+#include <QRectF>
+#include <algorithm>
 #include <cmath>
 #include <mlt++/MltProducer.h>
 
@@ -58,13 +60,85 @@ QDomElement positioned(QDomDocument &doc, const QString &type, int z, double x, 
     return item;
 }
 
+QDomElement titleRoot(QDomDocument &doc, QSize frame, int duration)
+{
+    QDomElement root = doc.createElement(QStringLiteral("kdenlivetitle"));
+    root.setAttribute(QStringLiteral("width"), frame.width());
+    root.setAttribute(QStringLiteral("height"), frame.height());
+    root.setAttribute(QStringLiteral("LC_NUMERIC"), QStringLiteral("C"));
+    root.setAttribute(QStringLiteral("duration"), duration);
+    root.setAttribute(QStringLiteral("out"), duration);
+    doc.appendChild(root);
+    return root;
+}
+
+void finishTitle(QDomElement &root, QSize frame)
+{
+    QDomDocument doc = root.ownerDocument();
+    const QString rect = QStringLiteral("0,0,%1,%2").arg(frame.width()).arg(frame.height());
+    QDomElement startViewport = doc.createElement(QStringLiteral("startviewport"));
+    startViewport.setAttribute(QStringLiteral("rect"), rect);
+    root.appendChild(startViewport);
+    QDomElement endViewport = doc.createElement(QStringLiteral("endviewport"));
+    endViewport.setAttribute(QStringLiteral("rect"), rect);
+    root.appendChild(endViewport);
+    QDomElement background = doc.createElement(QStringLiteral("background"));
+    background.setAttribute(QStringLiteral("color"), QStringLiteral("0,0,0,0"));
+    root.appendChild(background);
+}
+
+void addRect(QDomElement &root, int z, const QRectF &rect, const QString &fill)
+{
+    QDomDocument doc = root.ownerDocument();
+    QDomElement item = positioned(doc, QStringLiteral("QGraphicsRectItem"), z, rect.x(), rect.y());
+    QDomElement content = doc.createElement(QStringLiteral("content"));
+    content.setAttribute(QStringLiteral("rect"), QStringLiteral("0,0,%1,%2").arg(rect.width()).arg(rect.height()));
+    content.setAttribute(QStringLiteral("pencolor"), QStringLiteral("0,0,0,0"));
+    content.setAttribute(QStringLiteral("penwidth"), 0);
+    content.setAttribute(QStringLiteral("brushcolor"), fill);
+    item.appendChild(content);
+    root.appendChild(item);
+}
+
+void addText(QDomElement &root, int z, const QRectF &box, const QString &text, const QFont &font, const QString &color, Qt::Alignment alignment,
+             double outline = 0)
+{
+    QDomDocument doc = root.ownerDocument();
+    QDomElement item = positioned(doc, QStringLiteral("QGraphicsTextItem"), z, box.x(), box.y());
+    QDomElement content = doc.createElement(QStringLiteral("content"));
+    content.setAttribute(QStringLiteral("font"), font.family());
+    content.setAttribute(QStringLiteral("font-weight"), int(font.weight()));
+    content.setAttribute(QStringLiteral("font-pixel-size"), font.pixelSize());
+    content.setAttribute(QStringLiteral("font-italic"), 0);
+    content.setAttribute(QStringLiteral("font-underline"), 0);
+    content.setAttribute(QStringLiteral("letter-spacing"), 0);
+    content.setAttribute(QStringLiteral("box-width"), QString::number(box.width()));
+    content.setAttribute(QStringLiteral("box-height"), QString::number(box.height()));
+    content.setAttribute(QStringLiteral("alignment"), int(alignment));
+    content.setAttribute(QStringLiteral("font-color"), color);
+    if (outline > 0) {
+        content.setAttribute(QStringLiteral("font-outline"), QString::number(outline));
+        content.setAttribute(QStringLiteral("font-outline-color"), QStringLiteral("0,0,0,255"));
+    }
+    content.setAttribute(QStringLiteral("shadow"), QStringLiteral("0;#64000000;3;3;3"));
+    content.setAttribute(QStringLiteral("typewriter"), QStringLiteral("0;2;0;0;0"));
+    content.appendChild(doc.createTextNode(text));
+    item.appendChild(content);
+    root.appendChild(item);
+}
+
+QString opaqueColor(const QColor &color)
+{
+    return QStringLiteral("%1,%2,%3,255").arg(color.red()).arg(color.green()).arg(color.blue());
+}
+
 } // namespace
 
 QString xml(const QString &text, TitleStyle style, QSize frame, int duration, const QString &color)
 {
     Look look = lookFor(style);
     if (const QColor custom(color); !color.isEmpty() && custom.isValid()) {
-        look.color = QStringLiteral("%1,%2,%3,255").arg(custom.red()).arg(custom.green()).arg(custom.blue());
+        look.color = opaqueColor(custom);
     }
     const int width = frame.width();
     const int height = frame.height();
@@ -101,56 +175,79 @@ QString xml(const QString &text, TitleStyle style, QSize frame, int duration, co
     }
 
     QDomDocument doc;
-    QDomElement main = doc.createElement(QStringLiteral("kdenlivetitle"));
-    main.setAttribute(QStringLiteral("width"), width);
-    main.setAttribute(QStringLiteral("height"), height);
-    main.setAttribute(QStringLiteral("LC_NUMERIC"), QStringLiteral("C"));
-    main.setAttribute(QStringLiteral("duration"), duration);
-    main.setAttribute(QStringLiteral("out"), duration);
-    doc.appendChild(main);
-
+    QDomElement root = titleRoot(doc, frame, duration);
     if (look.backgroundAlpha >= 0) {
-        QDomElement rect = positioned(doc, QStringLiteral("QGraphicsRectItem"), 0, 0, 0);
-        QDomElement content = doc.createElement(QStringLiteral("content"));
-        content.setAttribute(QStringLiteral("rect"), QStringLiteral("0,0,%1,%2").arg(width).arg(height));
-        content.setAttribute(QStringLiteral("pencolor"), QStringLiteral("0,0,0,0"));
-        content.setAttribute(QStringLiteral("penwidth"), 0);
-        content.setAttribute(QStringLiteral("brushcolor"), QStringLiteral("0,0,0,%1").arg(look.backgroundAlpha));
-        rect.appendChild(content);
-        main.appendChild(rect);
+        addRect(root, 0, {0, 0, double(width), double(height)}, QStringLiteral("0,0,0,%1").arg(look.backgroundAlpha));
+    }
+    addText(root, 1, {x, y, boxWidth, boxHeight}, text, font, look.color, Qt::AlignHCenter, outline);
+    finishTitle(root, frame);
+    return doc.toString();
+}
+
+QString povXml(const QString &pov, const QString &color, QSize frame, int duration, bool placeholder, const QString &reason)
+{
+    if (frame.isEmpty()) {
+        return {};
+    }
+    const double width = frame.width();
+    const double height = frame.height();
+    const double scale = std::min(width, height) / 1080.0;
+    const double border = 7 * scale;
+    const double inset = 26 * scale;
+    const double padX = 19 * scale;
+    const double padY = 9 * scale;
+    const double bearingSpace = 4 * scale;
+    const QColor accent(color);
+    const QString fill = accent.isValid() ? opaqueColor(accent) : QStringLiteral("79,158,219,255");
+    const QString dark = QStringLiteral("16,20,27,255");
+    const QString white = QStringLiteral("255,255,255,255");
+
+    QDomDocument doc;
+    QDomElement root = titleRoot(doc, frame, duration);
+    root.setAttribute(placeholder ? QStringLiteral("contextcut-pov-waiting") : QStringLiteral("contextcut-pov-label"), pov);
+    root.setAttribute(QStringLiteral("contextcut-pov-reason"), reason);
+    if (placeholder) {
+        addRect(root, 0, {0, 0, width, height}, dark);
+    }
+    // Filled strips keep the entire border inside the frame.
+    addRect(root, 1, {0, 0, width, border}, fill);
+    addRect(root, 1, {0, height - border, width, border}, fill);
+    addRect(root, 1, {0, 0, border, height}, fill);
+    addRect(root, 1, {width - border, 0, border, height}, fill);
+
+    const QString prefix = QStringLiteral("POV ");
+    const QString suffix = placeholder ? QStringLiteral(" — chờ source") : QString();
+    QString name = pov;
+    name.replace(QChar::LineSeparator, QLatin1Char(' ')).replace(QChar::ParagraphSeparator, QLatin1Char(' '));
+    QString label = prefix + name + suffix;
+    const double available = width - 2 * inset - bearingSpace - (placeholder ? 0 : border + 2 * padX);
+    const int preferredSize = std::max(8, qRound((placeholder ? 76 : 60) * scale));
+    const int minimumSize = std::max(8, qRound(45 * scale));
+    QFont font(QStringLiteral("Segoe UI"));
+    font.setPixelSize(preferredSize);
+    font.setWeight(QFont::Bold);
+    const double preferredWidth = QFontMetricsF(font).horizontalAdvance(label);
+    if (preferredWidth > available) {
+        font.setPixelSize(std::max(minimumSize, int(std::floor(preferredSize * available / preferredWidth))));
+    }
+    const QFontMetricsF metrics(font);
+    if (metrics.horizontalAdvance(label) > available) {
+        const double nameWidth = std::max(0.0, available - metrics.horizontalAdvance(prefix + suffix));
+        label = prefix + metrics.elidedText(name, Qt::ElideRight, nameWidth) + suffix;
+        label = metrics.elidedText(label, Qt::ElideRight, available);
+    }
+    const double boxWidth = std::ceil(metrics.horizontalAdvance(label) + bearingSpace);
+    const double boxHeight = std::ceil(metrics.lineSpacing());
+    if (placeholder) {
+        addText(root, 2, {(width - boxWidth) / 2, (height - boxHeight) / 2, boxWidth, boxHeight}, label, font, white, Qt::AlignHCenter);
+    } else {
+        const double panelHeight = boxHeight + 2 * padY;
+        addRect(root, 2, {inset, inset, border + 2 * padX + boxWidth, panelHeight}, dark);
+        addRect(root, 3, {inset, inset, border, panelHeight}, fill);
+        addText(root, 4, {inset + border + padX, inset + padY, boxWidth, boxHeight}, label, font, white, Qt::AlignLeft);
     }
 
-    QDomElement item = positioned(doc, QStringLiteral("QGraphicsTextItem"), 1, x, y);
-    QDomElement content = doc.createElement(QStringLiteral("content"));
-    content.setAttribute(QStringLiteral("font"), font.family());
-    content.setAttribute(QStringLiteral("font-weight"), int(font.weight()));
-    content.setAttribute(QStringLiteral("font-pixel-size"), font.pixelSize());
-    content.setAttribute(QStringLiteral("font-italic"), 0);
-    content.setAttribute(QStringLiteral("font-underline"), 0);
-    content.setAttribute(QStringLiteral("letter-spacing"), 0);
-    content.setAttribute(QStringLiteral("box-width"), QString::number(boxWidth));
-    content.setAttribute(QStringLiteral("box-height"), QString::number(boxHeight));
-    content.setAttribute(QStringLiteral("alignment"), int(Qt::AlignHCenter));
-    content.setAttribute(QStringLiteral("font-color"), look.color);
-    if (outline > 0) {
-        content.setAttribute(QStringLiteral("font-outline"), QString::number(outline));
-        content.setAttribute(QStringLiteral("font-outline-color"), QStringLiteral("0,0,0,255"));
-    }
-    content.setAttribute(QStringLiteral("shadow"), QStringLiteral("0;#64000000;3;3;3"));
-    content.setAttribute(QStringLiteral("typewriter"), QStringLiteral("0;2;0;0;0"));
-    content.appendChild(doc.createTextNode(text));
-    item.appendChild(content);
-    main.appendChild(item);
-
-    QDomElement startViewport = doc.createElement(QStringLiteral("startviewport"));
-    startViewport.setAttribute(QStringLiteral("rect"), QStringLiteral("0,0,%1,%2").arg(width).arg(height));
-    main.appendChild(startViewport);
-    QDomElement endViewport = doc.createElement(QStringLiteral("endviewport"));
-    endViewport.setAttribute(QStringLiteral("rect"), QStringLiteral("0,0,%1,%2").arg(width).arg(height));
-    main.appendChild(endViewport);
-    QDomElement background = doc.createElement(QStringLiteral("background"));
-    background.setAttribute(QStringLiteral("color"), QStringLiteral("0,0,0,0"));
-    main.appendChild(background);
+    finishTitle(root, frame);
     return doc.toString();
 }
 

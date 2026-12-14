@@ -18,7 +18,7 @@ from contextcut_ai.errors import BridgeUnavailable, RpcError
 pytestmark = [pytest.mark.anyio, pytest.mark.live]
 
 OPS = {"cut_range", "split", "trim", "move", "insert_clip", "add_music", "title_card", "caption", "add_subtitles", "zoom",
-       "clear_subtitles"}
+       "clear_subtitles", "pov_placeholder", "pov_switch"}
 
 
 @pytest.fixture
@@ -130,6 +130,29 @@ async def test_list_sources_has_music_and_recordings(app):
     flac = sources["stereo.flac"]
     assert flac["has_audio"] and not flac["has_video"] and not flac["recording"] and flac["duration_f"] > 0
     assert any(s["recording"] and s["has_audio"] for s in sources.values())
+
+
+async def test_pov_replaces_only_matching_title_and_undo_restores_it(app, clean):
+    before = await timeline(app)
+    start = free_from(before)
+    src = next(s for s in (await source_ids(app)).values() if s["recording"] and s["duration_f"] >= 55)
+    span = dict(start_f=start, end_f=start + 50, pov="Quân", color="#FFAB12", track="V1", reason="Góc bị tấn công")
+    placeholder = await apply(app, [dict(type="pov_placeholder", **span)])
+    waiting = await timeline(app)
+    title_id, = placeholder["created"]["0"]
+    assert by_id(waiting)[title_id]["pov_waiting"]
+    switch = dict(type="pov_switch", source=src["id"], in_f=5, label_track="V2", **span)
+    for change in (dict(pov="An"), dict(start_f=start + 1), dict(label_track="V1"), dict(reason=" ")):
+        assert not (await app.call("validate_operations", {"ops": [switch | change]}))["ok"]
+    batch = await apply(app, [switch])
+    items = by_id(await timeline(app))
+    video, label = batch["created"]["0"]
+    assert title_id not in items and items.pop(video)["src_in_f"] == 5
+    assert items.pop(label)["pov"] == "Quân"
+    assert items == by_id(before)
+    await undo(app, batch)
+    assert by_id(await timeline(app)) == by_id(waiting)
+    await undo(app, placeholder)
 
 
 async def test_roundtrip_cut_range(app, clean):
