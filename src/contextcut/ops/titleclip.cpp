@@ -101,7 +101,7 @@ void addRect(QDomElement &root, int z, const QRectF &rect, const QString &fill)
 }
 
 void addText(QDomElement &root, int z, const QRectF &box, const QString &text, const QFont &font, const QString &color, Qt::Alignment alignment,
-             double outline = 0)
+             double outline = 0, const QString &outlineColor = QStringLiteral("0,0,0,255"))
 {
     QDomDocument doc = root.ownerDocument();
     QDomElement item = positioned(doc, QStringLiteral("QGraphicsTextItem"), z, box.x(), box.y());
@@ -118,7 +118,7 @@ void addText(QDomElement &root, int z, const QRectF &box, const QString &text, c
     content.setAttribute(QStringLiteral("font-color"), color);
     if (outline > 0) {
         content.setAttribute(QStringLiteral("font-outline"), QString::number(outline));
-        content.setAttribute(QStringLiteral("font-outline-color"), QStringLiteral("0,0,0,255"));
+        content.setAttribute(QStringLiteral("font-outline-color"), outlineColor);
     }
     content.setAttribute(QStringLiteral("shadow"), QStringLiteral("0;#64000000;3;3;3"));
     content.setAttribute(QStringLiteral("typewriter"), QStringLiteral("0;2;0;0;0"));
@@ -184,6 +184,14 @@ QString xml(const QString &text, TitleStyle style, QSize frame, int duration, co
     return doc.toString();
 }
 
+QRect povViewport(QSize frame)
+{
+    // 1.5% on each edge, matching the reference even at preview resolutions.
+    const int x = qRound(frame.width() * 0.015);
+    const int y = qRound(frame.height() * 0.015);
+    return QRect(QPoint(), frame).adjusted(x, y, -x, -y);
+}
+
 QString povXml(const QString &pov, const QString &color, QSize frame, int duration, bool placeholder, const QString &reason)
 {
     if (frame.isEmpty()) {
@@ -192,10 +200,11 @@ QString povXml(const QString &pov, const QString &color, QSize frame, int durati
     const double width = frame.width();
     const double height = frame.height();
     const double scale = std::min(width, height) / 1080.0;
-    const double border = 7 * scale;
-    const double inset = 26 * scale;
-    const double padX = 19 * scale;
-    const double padY = 9 * scale;
+    const QRect viewport = povViewport(frame);
+    const double side = viewport.x();
+    const double cap = viewport.y();
+    const double inset = side + 26 * scale;
+    const double outline = 9 * scale;
     const double bearingSpace = 4 * scale;
     const QColor accent(color);
     const QString fill = accent.isValid() ? opaqueColor(accent) : QStringLiteral("79,158,219,255");
@@ -209,19 +218,18 @@ QString povXml(const QString &pov, const QString &color, QSize frame, int durati
     if (placeholder) {
         addRect(root, 0, {0, 0, width, height}, dark);
     }
-    // Filled strips keep the entire border inside the frame.
-    addRect(root, 1, {0, 0, width, border}, fill);
-    addRect(root, 1, {0, height - border, width, border}, fill);
-    addRect(root, 1, {0, 0, border, height}, fill);
-    addRect(root, 1, {width - border, 0, border, height}, fill);
+    addRect(root, 1, {0, 0, width, cap}, fill);
+    addRect(root, 1, {0, height - cap, width, cap}, fill);
+    addRect(root, 1, {0, 0, side, height}, fill);
+    addRect(root, 1, {width - side, 0, side, height}, fill);
 
     const QString prefix = QStringLiteral("POV ");
     const QString suffix = placeholder ? QStringLiteral(" — chờ source") : QString();
     QString name = pov;
     name.replace(QChar::LineSeparator, QLatin1Char(' ')).replace(QChar::ParagraphSeparator, QLatin1Char(' '));
     QString label = prefix + name + suffix;
-    const double available = width - 2 * inset - bearingSpace - (placeholder ? 0 : border + 2 * padX);
-    const int preferredSize = std::max(8, qRound((placeholder ? 76 : 60) * scale));
+    const double available = width - 2 * inset - bearingSpace;
+    const int preferredSize = std::max(8, qRound((placeholder ? 76 : 48) * scale));
     const int minimumSize = std::max(8, qRound(45 * scale));
     QFont font(QStringLiteral("Segoe UI"));
     font.setPixelSize(preferredSize);
@@ -241,10 +249,10 @@ QString povXml(const QString &pov, const QString &color, QSize frame, int durati
     if (placeholder) {
         addText(root, 2, {(width - boxWidth) / 2, (height - boxHeight) / 2, boxWidth, boxHeight}, label, font, white, Qt::AlignHCenter);
     } else {
-        const double panelHeight = boxHeight + 2 * padY;
-        addRect(root, 2, {inset, inset, border + 2 * padX + boxWidth, panelHeight}, dark);
-        addRect(root, 3, {inset, inset, border, panelHeight}, fill);
-        addText(root, 4, {inset + border + padX, inset + padY, boxWidth, boxHeight}, label, font, white, Qt::AlignLeft);
+        // Leave the upper-left HUD visible. A dark keyline also works for pale POV colours.
+        const QRectF box(inset, height * 0.235, boxWidth, boxHeight);
+        addText(root, 2, box, label, font, white, Qt::AlignLeft, outline + 4 * scale, dark);
+        addText(root, 3, box, label, font, white, Qt::AlignLeft, outline, fill);
     }
 
     finishTitle(root, frame);

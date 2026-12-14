@@ -31,6 +31,14 @@ Hai bản Content Warning quay độc lập ngày 29/10/2026. File của Nhan `2
 - Kiểm trực tiếp `render_frames` trên 12 frame. Đọc lại project đã lưu bằng MLT, 5 khung 399, 400, 431, 454, 455 khớp từng byte với ảnh của timeline đang mở. Đã so nguồn, mốc, stream và gain trong XML với v2. Chưa chấm trải nghiệm phát thời gian thực hoặc thử redo trên GUI.
 - Hồi quy Python `pytest -m "not live" tests` qua 426 bài trước khi bổ sung hai ca MCP và ca live. Nhóm kiểm tra POV, thao tác MCP, điểm cắt và guide sau đó qua 101 bài. Ca mới trong `tests/test_live_ops.py` chỉ chạy trên fixture `p1-gate`. Không chạy ca đó trên project của Nhan.
 
+## Cập nhật 15/12/2026 — khung ngoài POV
+
+Nhan đã xác nhận xuất checkpoint v3 (13,55 giây, 1080p60, H.264/AAC), sau đó nhận xét viền 7 px khó nhận ra. Tham chiếu [7:37](https://youtu.be/-Jy2fhve3ag?t=457) và ảnh Nhan gửi. Giữ cả ba MP4. Dựng bản thử mới trong `D:\ContextCut\gate\P4frame\P4b - POV Quan - Vien vang.kdenlive`, chưa xuất thêm MP4.
+
+- `pov_switch` dùng Transform của Kdenlive để đặt trọn hình vào trong khung. Mỗi cạnh chiếm 1,5% chiều tương ứng, làm tròn đến pixel. Ở 1080p, hình nằm tại (29, 16), cỡ 1862×1048. Viền title dùng cùng hình chữ nhật. Nhãn trắng viền màu POV nằm dưới HUD bên trái. Bản thử dùng vàng `#E5B337` cho Quân. Các POV khác dùng màu đã đăng ký.
+- Thiết lập chỉ áp dụng khi tạo POV mới. Project cũ giữ title cũ. Dùng bản chạy trong `gate\P4frame\stage` cho tới khi build lại stage mặc định. Giữ nguyên cửa sổ P3 có thay đổi chưa lưu.
+- Kiểm tra apply, undo, áp lại. Đối chiếu 15 item với v3, nguồn âm thanh và gain giữ nguyên. Xem file `POV-Quan.jpg` cạnh project mới. Sáu frame 399, 400, 420, 431, 454, 455 từ project lưu khớp byte với timeline đang mở. Đã kiểm SHA-256 ba checkpoint.
+
 ## Tiếp theo
 
-P4c cần kiểm cảm nhận của Nhan, độ trễ âm thanh khi quay độc lập, chuyển cảnh kể song song và kiểm ở hai đầu POV. Giữ cả hai checkpoint P3. Nếu Nhan yêu cầu xuất thêm, chọn tên mới và để Nhan xác nhận Xuất trong app.
+P4c cần kiểm cảm nhận của Nhan, độ trễ âm thanh khi quay độc lập, chuyển cảnh kể song song và kiểm ở hai đầu POV. Giữ cả ba checkpoint. Nếu Nhan yêu cầu xuất thêm, chọn tên mới và để Nhan xác nhận Xuất trong app.

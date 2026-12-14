@@ -371,6 +371,24 @@ bool caption(const std::shared_ptr<TimelineItemModel> &timeline, const Op &op, F
     return addText(timeline, op, style, text, undo, redo, outcome, op.string(QStringLiteral("color")));
 }
 
+bool addTransform(const std::shared_ptr<TimelineItemModel> &timeline, int cid, Mlt::Properties &keys, Fun &undo, Fun &redo)
+{
+    // Kdenlive's Transform effect (data/effects/qtblend.xml), added the way pasted effects are (like add_music's Volume)
+    QDomDocument doc;
+    QDomElement effects = doc.createElement(QStringLiteral("effects"));
+    effects.setAttribute(QStringLiteral("parentIn"), timeline->getClipIn(cid));
+    QDomElement effect = doc.createElement(QStringLiteral("effect"));
+    effect.setAttribute(QStringLiteral("id"), QStringLiteral("qtblend"));
+    QDomElement rect = doc.createElement(QStringLiteral("property"));
+    rect.setAttribute(QStringLiteral("name"), QStringLiteral("rect"));
+    rect.appendChild(doc.createTextNode(QString::fromUtf8(keys.get("rect"))));
+    effect.appendChild(rect);
+    effects.appendChild(effect);
+    doc.appendChild(effects);
+    const auto stack = timeline->getClipEffectStackModel(cid);
+    return stack && step(undo, redo, [&](Fun &u, Fun &r) { return stack->copyXmlEffectWithUndo(effects, u, r); });
+}
+
 bool addPov(const std::shared_ptr<TimelineItemModel> &timeline, const Op &op, Fun &undo, Fun &redo, OpOutcome &outcome)
 {
     const bool waiting = op.type == QLatin1String("pov_placeholder");
@@ -387,6 +405,14 @@ bool addPov(const std::shared_ptr<TimelineItemModel> &timeline, const Op &op, Fu
         if (!placeClip(timeline, op.string(QStringLiteral("source")), op.frame(QStringLiteral("in_f")), op.outF, PlaylistState::VideoOnly, -1,
                        op.track, start, undo, redo, video)) {
             return fail(outcome, QStringLiteral("track"), QStringLiteral("Kdenlive could not place the synced POV video"));
+        }
+        // Fit the whole friend's recording inside the border, including the HUD at the edges.
+        const QRect view = TitleClip::povViewport(pCore->getCurrentFrameSize());
+        const mlt_rect fit{double(view.x()), double(view.y()), double(view.width()), double(view.height()), 1.0};
+        Mlt::Properties keys;
+        keys.anim_set("rect", fit, timeline->getClipIn(video), 0, mlt_keyframe_linear);
+        if (!addTransform(timeline, video, keys, undo, redo)) {
+            return fail(outcome, QStringLiteral("track"), QStringLiteral("Kdenlive could not fit the POV video inside its border"));
         }
         outcome.created << video;
     }
@@ -538,20 +564,7 @@ bool zoom(const std::shared_ptr<TimelineItemModel> &timeline, const Op &op, Fun 
         keys.anim_set("rect", zoomed, last - rampOut, 0, ease);
         keys.anim_set("rect", still, last, 0, mlt_keyframe_linear);
     }
-    // Kdenlive's Transform effect (data/effects/qtblend.xml), added the way pasted effects are (like add_music's Volume)
-    QDomDocument doc;
-    QDomElement effects = doc.createElement(QStringLiteral("effects"));
-    effects.setAttribute(QStringLiteral("parentIn"), in);
-    QDomElement effect = doc.createElement(QStringLiteral("effect"));
-    effect.setAttribute(QStringLiteral("id"), QStringLiteral("qtblend"));
-    QDomElement rect = doc.createElement(QStringLiteral("property"));
-    rect.setAttribute(QStringLiteral("name"), QStringLiteral("rect"));
-    rect.appendChild(doc.createTextNode(QString::fromUtf8(keys.get("rect"))));
-    effect.appendChild(rect);
-    effects.appendChild(effect);
-    doc.appendChild(effects);
-    const auto stack = timeline->getClipEffectStackModel(cid);
-    if (!stack || !step(undo, redo, [&](Fun &u, Fun &r) { return stack->copyXmlEffectWithUndo(effects, u, r); })) {
+    if (!addTransform(timeline, cid, keys, undo, redo)) {
         return fail(outcome, QStringLiteral("scale"), QStringLiteral("Kdenlive could not add the Transform effect to clip %1").arg(cid));
     }
     outcome.created << cid;

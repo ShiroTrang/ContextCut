@@ -48,6 +48,7 @@ Mặc định chỉ dùng POV của Nhan. Chỉ thêm góc quay khi Nhan yêu c�
 
 5. Khi chờ video, đặt `pov_placeholder` trên track hình trống. Khi có video, dùng `list_sources` kiểm bin và `import_media` nếu thiếu. Xem cả hai nguồn quanh mốc chuyển. Chọn `pov_switch` đúng tên, track và khoảng chờ, hoặc đặt thẳng ở chỗ trống. Cần một track hình trống phía trên cho nhãn. Chỉ lấy hình của bạn, giữ nguyên tiếng đã dựng. Ghi rõ lý do cho cả hai op.
 6. Đọc lại `list_povs` và `get_timeline` sau khi sửa tay. Mốc chuyển là frame timeline. Mỗi khoảng phải nằm trong một clip 1× của Nhan. Tránh clip đổi tốc độ theo thời gian (Time Remapping). Kiểm hình qua `render_frames` ngay trước, trong và sau cú chuyển. Nếu thấy `pov_save_failed` thì kiểm timeline trước, vì batch đã áp dụng.
+7. Khi đổi góc, dùng khung ngoài màu riêng của người quay, đủ rõ trên màn hình nhỏ. `pov_switch` thu hình vào trong khung, chừa 1,5% mỗi cạnh (29 px hai bên và 16 px trên dưới ở 1080p). Nhãn trắng viền cùng màu nằm dưới HUD bên trái. Kiểm cả bốn cạnh và nhãn ở frame đầu và cuối của góc bạn. Khung phải biến mất ngay khi trở về góc Nhan.
 
 ## Revision
 

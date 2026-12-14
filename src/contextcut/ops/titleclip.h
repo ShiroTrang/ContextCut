@@ -7,6 +7,7 @@
 
 #include "undohelper.hpp"
 
+#include <QRect>
 #include <QSize>
 #include <QString>
 
@@ -20,6 +21,9 @@ namespace TitleClip {
 /** @brief kdenlivetitle document: centred text in Segoe UI bold, sized and placed for @p style on a @p frame sized canvas;
     @p color (#RRGGBB) replaces the style's text colour. */
 QString xml(const QString &text, TitleStyle style, QSize frame, int duration, const QString &color = QString());
+
+/** @brief Visible video area shared by the POV transform and its four border strips. */
+QRect povViewport(QSize frame);
 
 /** @brief A colour-framed POV title, with a transparent overlay or an opaque waiting card. The root records the POV and reason. */
 QString povXml(const QString &pov, const QString &color, QSize frame, int duration, bool placeholder, const QString &reason);

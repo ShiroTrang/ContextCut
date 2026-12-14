@@ -8,6 +8,7 @@ base_revision cũ → conflict. Sửa project đang mở nên chỉ chạy khi p
 from __future__ import annotations
 
 import copy
+import xml.etree.ElementTree as ET
 from typing import Any
 
 import pytest
@@ -132,6 +133,23 @@ async def test_list_sources_has_music_and_recordings(app):
     assert any(s["recording"] and s["has_audio"] for s in sources.values())
 
 
+def assert_pov_frame(xml: str, name: str, rgba: str):
+    scene = ET.fromstring(xml)
+    titles = (ET.fromstring(p.text) for p in scene.findall(".//property[@name='xmldata']") if p.text)
+    title = next(t for t in titles if t.get("contextcut-pov-label") == name)
+    w, h = int(title.attrib["width"]), int(title.attrib["height"])
+    x, y = int(w * 0.015 + 0.5), int(h * 0.015 + 0.5)
+    strips = set()
+    for item in title.findall("item[@type='QGraphicsRectItem']"):
+        pos, content = item.find("position"), item.find("content")
+        if content.get("brushcolor") == rgba:
+            strips.add((int(pos.attrib["x"]), int(pos.attrib["y"]), content.attrib["rect"]))
+    assert strips == {(0, 0, f"0,0,{w},{y}"), (0, h - y, f"0,0,{w},{y}"),
+                      (0, 0, f"0,0,{x},{h}"), (w - x, 0, f"0,0,{x},{h}")}
+    [rect] = scene.findall(".//filter/property[@name='rect']")
+    assert list(map(float, rect.text.split("=")[-1].split())) == [x, y, w - 2 * x, h - 2 * y, 1]
+
+
 async def test_pov_replaces_only_matching_title_and_undo_restores_it(app, clean):
     before = await timeline(app)
     start = free_from(before)
@@ -147,6 +165,8 @@ async def test_pov_replaces_only_matching_title_and_undo_restores_it(app, clean)
     batch = await apply(app, [switch])
     items = by_id(await timeline(app))
     video, label = batch["created"]["0"]
+    assert items[video]["effects"] == ["Transform"]
+    assert_pov_frame((await app.call("get_scene", {}))["xml"], "Quân", "255,171,18,255")
     assert title_id not in items and items.pop(video)["src_in_f"] == 5
     assert items.pop(label)["pov"] == "Quân"
     assert items == by_id(before)
