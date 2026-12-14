@@ -236,19 +236,22 @@ def build_server(bridge: BridgeClient | None = None) -> MCPServer:
             if not (cursor := page.get("next_cursor")):
                 return out
 
-    async def check_cuts(ops: list[dict], state: dict, sources: list[dict], *, montage: bool = False) -> dict:
+    async def check_cuts(ops: list[dict], state: dict, sources: list[dict], *, montage: bool = False,
+                         pov_edges: dict[int, list[pov_edit.CutEdge]] | None = None) -> dict:
         recordings = {src["id"]: src["path"] for src in sources if src.get("recording") and src.get("path")}
         try:
             comp = paths.companion_dir(state)
         except paths.ProjectNotSaved:
             comp = None
         rate = state["profile"]["fps"]
-        return await asyncio.to_thread(cutcheck.check, ops, recordings, comp, rate["num"] / rate["den"], montage=montage)
+        return await asyncio.to_thread(cutcheck.check, ops, recordings, comp, rate["num"] / rate["den"],
+                                       montage=montage, pov_edges=pov_edges)
 
     async def enrich_ops(ops: list[dict[str, Any]]) -> tuple[list[dict], list[dict], dict]:
         enriched, snapped = await enrich_captions(ops)
         cuts = {"errors": [], "warnings": []}
-        has_pov = any(op.get("type") in ("pov_placeholder", "pov_switch") for op in enriched)
+        pov_edges = None
+        has_pov = any(op.get("type") in pov_edit.POV_TYPES for op in enriched)
         if has_pov or any(op.get("type") == "insert_clip" for op in enriched):
             state = await bridge_call("get_editor_state")
             sources = await all_sources()
@@ -258,10 +261,12 @@ def build_server(bridge: BridgeClient | None = None) -> MCPServer:
                 if state["revision"] != timeline["revision"] or comp != await companion():
                     raise ToolError("Project hoặc timeline vừa thay đổi, đọc lại trước khi chuyển POV.")
                 try:
-                    enriched = await asyncio.to_thread(pov_edit.enrich, comp, enriched, timeline, sources)
+                    resolved = await asyncio.to_thread(pov_edit.enrich, comp, enriched, timeline, sources)
+                    pov_edges = await asyncio.to_thread(pov_edit.cut_edges, enriched, resolved, timeline)
+                    enriched = resolved
                 except (pov.PovError, OSError) as e:
                     raise ToolError(str(e)) from e
-            cuts = await check_cuts(enriched, state, sources)
+            cuts = await check_cuts(enriched, state, sources, pov_edges=pov_edges)
         sent = [{key: value for key, value in op.items() if key != "allow_cut"} for op in enriched]
         return sent, snapped, cuts
 
@@ -529,7 +534,7 @@ def build_server(bridge: BridgeClient | None = None) -> MCPServer:
         main_f: Annotated[int | None, Field(ge=0, strict=True, description="Mốc tay nguồn Nhan theo fps project")] = None,
         friend_f: Annotated[int | None, Field(ge=0, strict=True, description="Cùng sự kiện ở nguồn bạn theo fps project")] = None,
     ) -> str:
-        """Đo lệch tiếng hai nguồn hoặc dùng cặp mốc tay do Nhan chọn. Trả job_id cho get_job.
+        """Đo lệch tiếng hai nguồn, kiểm thêm chuyển cảnh chung khi tiếng có trễ, hoặc dùng cặp mốc tay. Trả job_id cho get_job.
         Thời gian nguồn bạn bằng thời gian nguồn Nhan cộng offset_s. Giữ nguyên timeline."""
         state = await bridge_call("get_editor_state")
         comp = await companion(state)
@@ -780,9 +785,8 @@ def build_server(bridge: BridgeClient | None = None) -> MCPServer:
             if spec["type"] in ("pov_placeholder", "pov_switch"):
                 for key in ("color", "source", "in_f"):
                     spec["params"].pop(key, None)
-                if spec["type"] == "pov_switch":
-                    spec["params"]["main_track"] = {"type": "track", "default": "V1", "required": False,
-                                                    "description": "Track hình của Nhan để đổi sang thời gian nguồn"}
+                spec["params"]["main_track"] = {"type": "track", "default": "V1", "required": False,
+                                                "description": "Track hình của Nhan để kiểm hai mép trên thời gian nguồn"}
         return compact(result)
 
     pov_batches = {}

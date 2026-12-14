@@ -316,7 +316,11 @@ Mọi khoảng nửa mở; mọi op nhận thêm `reason`.
 
 Kiểm trước khi chạy (validator P1, thêm phụ đề ở P2a): op có trong registry; tham số đúng kiểu và khoảng; track có, không khoá, đúng loại (op hình → track video; `add_music` → track audio); clip có, không nằm trên track khoá, không có mix (chuyển cảnh cùng track) khi `trim`/`move`; nguồn có trong bin, đã nạp, có hình/tiếng mà op cần; frame trong độ dài nguồn; khoảng đích trống trên track. Quy tắc §8.6 của thiết kế (giữa từ, giữa phản ứng, shot quá ngắn) chờ transcript (P2–P4).
 
-**MCP và cầu nối POV.** Agent chỉ đưa tên, khoảng, lý do và tùy chọn track. MCP tra `color` trong `pov.json`, đối chiếu hai file gốc và tự điền `source`, `in_f` khi chuyển góc. MCP nhận riêng `main_track` (V1) và `allow_cut` (lý do chấp nhận shot rất ngắn). Cầu nối nhận tham số đã giải như bảng trên. Ở tốc độ 1×, frame nguồn bạn bằng `clip.src_in_f + start_f - clip.start_f + round(offset_s × fps)`. Khoảng phải nằm trọn trong một clip nguồn của Nhan. Chỉ thay lớp hình. Một lần undo phục hồi cả title chờ và các track liên quan.
+**MCP và cầu nối POV.** Agent chỉ đưa tên, khoảng, lý do và tùy chọn track. MCP tra `color` trong `pov.json`, đối chiếu hai file gốc và tự điền `source`, `in_f` khi chuyển góc. Cả hai op nhận riêng `main_track` (V1) và `allow_cut` (lý do cho ngoại lệ). Cầu nối nhận tham số đã giải như bảng trên. Ở tốc độ 1×, frame nguồn bạn bằng `clip.src_in_f + start_f - clip.start_f + round(offset_s × fps)`. Khoảng chuyển phải nằm trọn trong một clip nguồn của Nhan. Chỉ thay lớp hình. Một lần undo phục hồi cả title chờ và các track liên quan.
+
+**P4c.** MCP kiểm hai mép trong cả validate và apply. Khi có dữ liệu phân tích, mép giữa từ, tiếng cười hoặc tiếng la trên nguồn Nhan và shot dưới 1,5 giây cần `allow_cut`. Mốc `suggest_f` của op POV tính theo timeline. Các dấu hiệu hành động, phản ứng ở góc bạn và đoạn thoại giữa các từ là cảnh báo. Khi thiếu mốc hoặc chưa phân tích, kiểm trực tiếp thay vì coi như đã an toàn.
+
+Nếu dùng thêm mốc hình để kiểm độ trễ tiếng, `sync_pov` trả `method=audio`, `refinement=shared_fades`, `audio_offset_s` thô, các cặp frame `visual_anchors` và `visual_rejected`. Dùng `offset_s` cuối cùng. Các trường bổ sung không bắt buộc trong bản lưu cũ.
 
 ### 8.6 `add_markers` [P1c]
 

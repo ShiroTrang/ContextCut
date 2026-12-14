@@ -88,6 +88,28 @@ def test_auto_fallback(sources, monkeypatch):
     assert saved["sync"]["offset_f"] == 60
 
 
+def test_audio_jitter_never_commits_rough_offset(sources, monkeypatch):
+    from contextcut_ai.analysis import pov_visual
+
+    comp, prepare, _, _ = sources
+
+    def jitter(*args):
+        raise pov_sync.AudioJitter(-1.21, 5, 0.72)
+
+    def inconclusive(*args):
+        raise pov_sync.NoMatch("Không đủ mốc")
+
+    monkeypatch.setattr(pov_sync, "measure", jitter)
+    monkeypatch.setattr(pov_visual, "refine", inconclusive)
+    with pytest.raises(pov.PovError, match="mốc tay"):
+        pov_job.run(prepare(), quiet)
+    assert pov.get(comp, "An")["sync"] is None
+    monkeypatch.setattr(pov_visual, "refine", lambda *args: {"offset_s": -1.0})
+    result = pov_job.run(prepare(), quiet)["sync"]
+    assert result["audio_offset_s"] == -1.21 and result["offset_f"] == -60
+    assert result["refinement"] == "shared_fades"
+
+
 def test_cancel_or_replace_during_analysis(sources, monkeypatch):
     comp, prepare, _, friend = sources
 

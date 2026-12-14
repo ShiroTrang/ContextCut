@@ -4,12 +4,47 @@
 
 from fractions import Fraction
 from pathlib import Path
+from typing import NamedTuple
 
 from . import media, pov
 
 POV_TYPES = ("pov_placeholder", "pov_switch")
 # Các op chèn vào chỗ trống hoặc sửa phụ đề không đổi ánh xạ của clip đang có.
 CHANGES_PLACEMENTS = ("cut_range", "split", "trim", "move", "zoom")
+
+
+class CutEdge(NamedTuple):
+    field: str
+    source: str | None
+    frame: int
+    main: bool
+    source_end: int | None = None
+
+
+def cut_edges(requested: list[dict], enriched: list[dict], timeline: dict) -> dict[int, list[CutEdge]]:
+    """Đổi từng mép POV sang nguồn; placeholder vẫn có thể đặt khi chưa có file hoặc clip nền."""
+    result = {}
+    for index, (raw, op) in enumerate(zip(requested, enriched, strict=True)):
+        if op.get("type") not in POV_TYPES:
+            continue
+        track = _video_track(timeline["tracks"], raw.get("main_track", "V1"))
+        clips = [clip for clip in timeline["items"] if track is not None and clip["track"] == track["id"]
+                 and clip["kind"] == "clip" and clip.get("enabled") and clip.get("content") == "video"
+                 and clip.get("speed") == 1]
+        edges = result[index] = []
+        for field, inside in (("start_f", op["start_f"]), ("end_f", op["end_f"] - 1)):
+            frame = op[field]
+            matches = [clip for clip in clips if clip["start_f"] <= inside < clip["end_f"]]
+            if len(matches) == 1:
+                clip = matches[0]
+                first, last = clip.get("src_in_f"), clip.get("src_out_f")
+                if type(first) is int and type(last) is int and last - first == clip["end_f"] - clip["start_f"]:
+                    edges.append(CutEdge(field, clip.get("source"), first + frame - clip["start_f"], True, last))
+            if not edges or edges[-1].field != field:
+                edges.append(CutEdge(field, None, frame, True))
+            if op["type"] == "pov_switch":
+                edges.append(CutEdge(field, op["source"], op["in_f"] + frame - op["start_f"], False))
+    return result
 
 
 def _video_track(tracks: list[dict], ref: str | int) -> dict | None:
@@ -159,6 +194,8 @@ def enrich(companion: Path, ops: list[dict], timeline: dict, sources: list[dict]
                 op.setdefault("track", "V2")
                 if kind == "pov_switch":
                     _switch(op, entry, timeline, sources, hashes)
+                else:
+                    op.pop("main_track", None)
             except pov.PovError as exc:
                 raise pov.PovError(f"Op {index} ({kind}): {exc}") from exc
         elif kind in CHANGES_PLACEMENTS:

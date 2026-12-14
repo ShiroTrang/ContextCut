@@ -3,6 +3,7 @@
 import pytest
 
 from contextcut_ai import cutcheck, moments, trackmap, transcript
+from contextcut_ai.pov_edit import CutEdge
 
 FPS = 30
 RECORDINGS = {"4": "quay.mkv"}
@@ -106,3 +107,14 @@ def test_silent_clip_skips_word_and_reaction_checks(check, monkeypatch):
     assert check(insert(in_f=115, out_f=225, audio=False), montage=True) == {"errors": [], "warnings": []}
     assert {e["code"] for e in check(insert(in_f=115, out_f=225), montage=True)["errors"]} == {"cut_mid_word",
                                                                                                "cut_mid_reaction"}
+
+
+def test_pov_review_dialogue_between_words(check, monkeypatch):
+    line = segment(0, "Từ từ", 100, 130)
+    line["words"] = segment(0, "Từ", 100, 108)["words"] + segment(0, "từ", 125, 130)["words"]
+    monkeypatch.setattr(transcript, "load", lambda *_: {"segments": [line]})
+    placeholder = dict(type="pov_placeholder", pov="Hằng", start_f=16, end_f=80)
+    result = check(placeholder, pov_edges={0: [CutEdge("start_f", "4", 116, True, 200)]})
+    assert result["errors"] == []
+    [warning] = result["warnings"]
+    assert warning["code"] == "review_pov_dialogue" and warning["field"] == "start_f"

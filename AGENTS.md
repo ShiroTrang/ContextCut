@@ -93,7 +93,7 @@ Mỗi giai đoạn chạy trong **một session mới**: đọc ghi chú bàn gi
 | P1 | Cầu nối: AiBridgeServer, JSON-RPC, ops cơ bản, MCP server Python | **Xong** 22/10/2026: P1a cầu nối C++ (`docs/handoff/P1a.md`), P1b MCP server + guide (`docs/handoff/P1b.md`), P1c op sửa timeline, một bước undo mỗi đợt, cổng P1 qua với Claude Code (`docs/handoff/P1c.md`, có tóm tắt P1) |
 | P2 | Phụ đề chuẩn timing, vision, xuất, `zoom` | **Xong** 22/10/2026 trừ một cổng: P2a phiên âm + phụ đề (`docs/handoff/P2a.md`; **đo timing < 100 ms còn chờ mốc tay của Nhan**), P2b xem hình + `zoom` (`docs/handoff/P2b.md`), P2c `export` (xác nhận trong app, NVENC → x264, ffprobe) + `open_project`, review cả P2 (`docs/handoff/P2c.md`, có tóm tắt P2) |
 | P3 | Dàn ý, `find_moments`, `detect_beats`, `beat_montage` | **Xong 14/12/2026**. Nhan chấm 4,2/5 cho cú cắt mỉa và 5 pha hù theo Can Can trên Content Warning. Lệch phách tối đa 0,92 frame. Xem `docs/handoff/P3e.md` và `docs/measurements/P3-moments.md`. |
-| P4 | Multi-POV, placeholder, sync | **Đang làm**. P4a có đăng ký và đồng bộ. P4b đã dựng thử góc Quân trên bản P3 v2 qua `pov_placeholder` và `pov_switch`. Mốc hình +10.769 frame ở 60 fps, tự khớp audio trên cặp này chưa đạt. Xem `docs/plans/P4.md`, `docs/handoff/P4b.md` trước khi tiếp P4c. |
+| P4 | Multi-POV, placeholder, sync | **Xong 15/12/2026**. Nhan duyệt v4 viền vàng. Hai bản OBS Nhan và Quân khớp tự động +10.769 frame ở 60 fps bằng tiếng và 6 lần chuyển cảnh chung, sai tối đa 1 frame. Đã kiểm thay khung chờ, hoàn tác và mở lại. Xem `docs/handoff/P4c.md`. |
 | P5 | Giao diện Dễ, dock Hoạt động AI, zip portable, logo | Chưa |
 | P6 | Hiệu ứng, thư viện meme/SFX | Chưa |
 | P7 | Series "100 ngày" | Chưa |

@@ -56,6 +56,19 @@ def test_placeholder_without_sources_timeline_or_sync(tmp_path):
     assert pov_edit.enrich(tmp_path, [original], {}, []) == [original | {"pov": "Hằng", "color": "#AB01CD"}]
 
 
+def test_maps_each_placeholder_edge_to_its_own_clip(project):
+    companion, timeline, sources = project
+    left = timeline["items"][0]
+    left.update(end_f=150, src_out_f=170)
+    timeline["items"].append(left | {"start_f": 150, "end_f": 250, "source": "8", "src_in_f": 500, "src_out_f": 600})
+    ops = [op(type="pov_placeholder", main_track=" góc nhan ")]
+    enriched = pov_edit.enrich(companion, ops, timeline, sources)
+    assert "main_track" not in enriched[0]
+    assert pov_edit.cut_edges(ops, enriched, timeline) == {0: [
+        pov_edit.CutEdge("start_f", "4", 150, True, 170), pov_edit.CutEdge("end_f", "8", 510, True, 600),
+    ]}
+
+
 def test_placeholder_and_switch_in_same_batch(project):
     companion, timeline, sources = project
     low = {"type": "add_subtitles", "items": []}

@@ -86,11 +86,25 @@ def _audio(params, main, friend, probes, report):
     failures = []
     for i, (a, b) in enumerate(pairs):
         def progress(stage, progress=0.0):
-            report(f"Stream {a} ↔ {b} · {stage}", progress=0.05 + 0.9 * (i + progress) / len(pairs))
+            report(f"Stream {a} ↔ {b} · {stage}", progress=0.05 + 0.9 * (i + 0.65 * progress) / len(pairs))
 
         try:
             result = pov_sync.measure(main, a, friend, b, progress)
             return dict(result, method="audio", main_stream=a, friend_stream=b)
+        except pov_sync.AudioJitter as e:
+            from . import pov_visual
+
+            def visual_progress(stage, progress):
+                report(stage, progress=0.05 + 0.9 * (i + 0.65 + 0.35 * progress) / len(pairs))
+
+            fps = Fraction(params["fps"]["num"], params["fps"]["den"])
+            try:
+                result = pov_visual.refine(main, friend, e.rough_s, fps, visual_progress)
+            except pov_sync.NoMatch as visual_error:
+                failures.append(f"{a} ↔ {b} ({e} {visual_error})")
+                continue
+            return dict(result, method="audio", refinement="shared_fades", main_stream=a, friend_stream=b,
+                        audio_offset_s=e.rough_s, anchors=e.anchors, confidence=e.confidence)
         except pov_sync.NoMatch as e:
             failures.append(f"{a} ↔ {b} ({e})")
     raise pov.PovError("Không đủ bằng chứng đồng bộ " + ", ".join(failures)

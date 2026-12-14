@@ -122,8 +122,8 @@ async def test_pov_operation_decisions(mcp, bridge, tmp_path):
     state["project"]["companion_dir"] = str(tmp_path)
     timeline = bridge.responses["get_timeline"]
     pov.register(tmp_path, "Quân", "#FFAB12")
-    op = dict(type="pov_placeholder", pov="Quân", start_f=40, end_f=110, reason="Quân trúng đòn")
-    item = dict(pov="Quân", start_f=40, end_f=110, pov_waiting=True, pov_reason=op["reason"])
+    op = dict(type="pov_placeholder", pov="Quân", start_f=40, end_f=140, reason="Quân trúng đòn")
+    item = dict(pov="Quân", start_f=40, end_f=140, pov_waiting=True, pov_reason=op["reason"])
 
     def apply(params):
         assert params["ops"] == [op | {"color": "#FFAB12", "track": "V2"}]
@@ -138,7 +138,10 @@ async def test_pov_operation_decisions(mcp, bridge, tmp_path):
 
     bridge.responses.update(apply_operations=apply, undo_batch=undo)
     result = await mcp.call_tool("apply_operations", dict(ops=[op], base_revision=state["revision"], label="POV"))
-    assert not result.is_error and not json.loads(text_of(result))["warnings"]
+    assert not result.is_error
+    assert {warning["code"] for warning in json.loads(text_of(result))["warnings"]} == {
+        "missing_transcript", "missing_moments",
+    }
     assert pov.load(tmp_path)["decisions"] == [op | {"sequence": timeline["sequence"]["uuid"]}]
     item.update(start_f=42)
     assert json.loads(text_of(await mcp.call_tool("list_povs", {})))["decisions"][0]["start_f"] == 42
@@ -148,13 +151,13 @@ async def test_pov_operation_decisions(mcp, bridge, tmp_path):
     assert json.loads(text_of(await mcp.call_tool("list_povs", {})))["decisions"][0]["start_f"] == 42
 
 
-async def test_pov_switch_cut_guard_and_schema(mcp, bridge, tmp_path):
+@pytest.mark.parametrize("kind", ["pov_placeholder", "pov_switch"])
+async def test_pov_cut_guard_and_schema(mcp, bridge, tmp_path, obs_mkv, monkeypatch, kind):
     from contextcut_ai import media, pov
 
     bridge.responses["get_editor_state"]["project"]["companion_dir"] = str(tmp_path)
     sources = bridge.responses["list_sources"]["sources"]
-    main, friend = tmp_path / "main.mkv", tmp_path / "pov.mkv"
-    main.write_bytes(b"nhan")
+    main, friend = obs_mkv, tmp_path / "pov.mkv"
     friend.write_bytes(b"quan")
     sources[0]["path"] = str(main)
     sources.append(sources[0] | {"id": "11", "path": str(friend)})
@@ -162,18 +165,55 @@ async def test_pov_switch_cut_guard_and_schema(mcp, bridge, tmp_path):
     pov.save_sync(tmp_path, "Quân", entry["rev"], dict(method="manual", recording="4", main_path=str(main),
                   friend_path=str(friend), main_hash=media.fast_hash(main), friend_hash=media.fast_hash(friend),
                   offset_s=10769 / 60))
-    bridge.responses["list_operations"]["ops"].append(dict(type="pov_switch", params=dict(source={}, color={}, in_f={})))
+    bridge.responses["list_operations"]["ops"].append(dict(type=kind, params=dict(source={}, color={}, in_f={})))
     catalog = json.loads(text_of(await mcp.call_tool("list_operations", {})))
     assert set(catalog["ops"][-1]["params"]) == {"main_track"}
-    op = dict(type="pov_switch", pov="Quân", start_f=40, end_f=95, reason="Trúng đòn")
+    op = dict(type=kind, pov="Quân", start_f=40, end_f=95, reason="Trúng đòn", main_track="V1")
+    no_reason = await mcp.call_tool("validate_operations", {"ops": [op | {"reason": "   "}]})
+    assert no_reason.is_error and "reason" in text_of(no_reason)
     blocked = json.loads(text_of(await mcp.call_tool("validate_operations", {"ops": [op]})))
-    assert not blocked["ok"] and blocked["errors"][0]["code"] == "shot_too_short"
+    assert [(error["field"], error["code"]) for error in blocked["errors"]] == [("end_f", "shot_too_short")]
     op["allow_cut"] = "Hai phách Can Can"
     result = json.loads(text_of(await mcp.call_tool("validate_operations", {"ops": [op]})))
     assert result["ok"]
     sent = bridge.calls[-1][1]["ops"][0]
-    assert sent["in_f"] == 120 + 40 + 10769 and sent["source"] == "11"
-    assert sent["label_track"] == "V3" and sent["color"] == "#FFAB12"
+    assert "main_track" not in sent and "allow_cut" not in sent and sent["color"] == "#FFAB12"
+    if kind == "pov_switch":
+        assert sent["in_f"] == 120 + 40 + 10769 and sent["source"] == "11" and sent["label_track"] == "V3"
+
+    write_transcript(tmp_path, main)
+    moments.save(moments.cache_path(tmp_path, media.fast_hash(main)), {"events": [
+        make_event("laugh", 244 / 60, 264 / 60),
+        make_event("reaction", 152 / 60, 170 / 60),
+    ]})
+    friend_hash = media.fast_hash(friend)
+    get = trackmap.RecordingStore.get
+    monkeypatch.setattr(trackmap.RecordingStore, "get", lambda store, source: (
+        {"path": str(friend), "file_hash": friend_hash} if source == "11" else get(store, source)))
+    moments.save(moments.cache_path(tmp_path, friend_hash), {"events": [
+        make_event("scare", (10769 + 245) / 60, (10769 + 270) / 60, label="Quái áp sát"),
+    ]})
+    op = {key: value for key, value in op.items() if key != "allow_cut"} | {"start_f": 38, "end_f": 135}
+    args = {"ops": [op]}
+    result = json.loads(text_of(await mcp.call_tool("validate_operations", args)))
+    assert not result["ok"]
+    assert [(e["field"], e["code"], e["suggest_f"]) for e in result["errors"]] == [
+        ("start_f", "cut_mid_word", 42), ("end_f", "cut_mid_word", 150), ("end_f", "cut_mid_reaction", 144),
+    ]
+    assert [(w["field"], w["code"]) for w in result["warnings"]] == [
+        ("start_f", "review_pov_event"), *([("end_f", "review_pov_event")] if kind == "pov_switch" else []),
+    ]
+    assert "tiếng cười" in result["errors"][-1]["message"]
+    if kind == "pov_switch":
+        assert "Quái áp sát" in result["warnings"][-1]["message"]
+    result = await mcp.call_tool("apply_operations", args | {"base_revision": 1873402, "label": "AI: POV"})
+    assert result.is_error and "cut_mid_reaction" in text_of(result)
+    assert all(method != "apply_operations" for method, _ in bridge.calls)
+    allowed = json.loads(text_of(await mcp.call_tool("validate_operations", {
+        "ops": [op | {"allow_cut": "Điểm nhấn đã nghe lại"}],
+    })))
+    assert allowed["ok"] and not allowed["errors"]
+    assert sum("Điểm nhấn đã nghe lại" in w["message"] for w in allowed["warnings"]) == 3
 
 
 async def test_get_editor_state_passthrough(mcp, bridge):

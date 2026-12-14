@@ -35,6 +35,16 @@ class NoMatch(ValueError):
     """Âm thanh không đủ bằng chứng cho một độ lệch cố định."""
 
 
+class AudioJitter(NoMatch):
+    """Strong common audio with variable latency. Never save this estimate on its own."""
+
+    def __init__(self, rough_s: float, anchors: int, confidence: float):
+        super().__init__("Các vùng âm thanh cho độ lệch khác nhau. Cần kiểm tra hình hoặc chọn mốc tay.")
+        self.rough_s = rough_s
+        self.anchors = anchors
+        self.confidence = confidence
+
+
 def _blocks(path: Path, stream: int, heartbeat: Callable[[], None]) -> Iterator[np.ndarray]:
     import numpy as np
 
@@ -209,7 +219,16 @@ def measure(main: Path, main_stream: int, friend: Path, friend_stream: int,
     if len(anchors) < 3:
         raise NoMatch("Bản ghi có quá ít vùng có tiếng để đồng bộ POV.")
     matches = _matches(anchors, scan(friend, friend_stream, friend_duration, "đối chiếu âm thanh", 0.22, 0.75))
-    matches = _consensus(matches)
+    try:
+        matches = _consensus(matches)
+    except NoMatch:
+        # A narrow cluster can locate the same event, but voice chat can trail the picture.
+        if len(matches) >= 4:
+            offsets, scores = zip(*matches, strict=True)
+            if max(offsets) - min(offsets) <= 0.1 and median(scores) >= 0.5:
+                rough = median(offsets)
+                raise AudioJitter(-rough if reverse else rough, len(matches), min(1.0, median(scores))) from None
+        raise
     offsets, scores = zip(*matches, strict=True)
     report("đã đối chiếu các vùng âm thanh POV", progress=1.0)
     offset = median(offsets)
