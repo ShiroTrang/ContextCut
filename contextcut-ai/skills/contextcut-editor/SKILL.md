@@ -90,7 +90,7 @@ Người dùng quay buổi chơi bằng OBS, kéo vào ContextCut, rồi nhờ a
 
 Nhan đã duyệt trước SFX và meme SFX từ [Myinstants Sound Effects](https://www.myinstants.com/en/categories/sound%20effects/us/), ví dụ [Vine Boom](https://www.myinstants.com/en/instant/vine-boom-sound-70972/). Được tự chọn, tải và dùng trong đoạn đã duyệt, kể cả khi âm chưa có trong thư viện hoặc chưa rõ giấy phép. Không cần hỏi lại từng âm.
 
-1. Kiểm `list_assets(kind="sfx")` và `list_sources` để dùng lại file có sẵn. Nếu thiếu, dùng **Download MP3** trên trang của âm, lưu file cùng tài nguyên dự án rồi gọi `import_media(path)` với đường dẫn tuyệt đối. MCP nhận file cục bộ. Nếu client không tải được, báo tên và link âm còn thiếu.
+1. Tìm trong `list_assets(kind="sfx", query="vine boom")` và `list_sources` để dùng lại file có sẵn. Có thể tìm theo thẻ như `tags=["giat minh"]`. Xem cách ghi manifest trong `software`. Nếu thiếu, dùng **Download MP3** trên trang của âm, lưu file cùng tài nguyên dự án rồi gọi `import_media(path)` với đường dẫn tuyệt đối. MCP nhận file cục bộ. Nếu client không tải được, báo tên và link âm còn thiếu.
 2. Dùng SFX để nhấn một phản ứng hoặc cú cắt, theo hạn mức trong `editing-rules`. Ghi tên và URL trang của từng âm đã dùng trong báo cáo dựng.
 3. Khi chưa xác minh được giấy phép, báo rõ cho Nhan trước khi đăng hoặc kiếm tiền. Nếu ghi vào manifest, đặt `kind="sfx"`, `source_url` là trang của âm và để trống `license` khi chưa rõ để `list_assets` trả `unverified: true`.
 
@@ -198,6 +198,30 @@ ContextCut là Kdenlive 26.08.2 sửa nhẹ, thêm cầu nối cho AI. Timeline 
 - `track_map` ghi stream nào là gì: `[{index, obs_track, title, role, speaker, transcribe}]`, `role` ∈ `mix | mic | discord | game | desktop | other`. ContextCut đoán theo tên stream OBS (Mic, Discord…) rồi theo thứ tự trên; file chỉ có một track audio → `mix`, phiên âm track đó, `speaker: null`. `null` tới lần `transcribe`/`set_track_map` đầu. Sửa bằng `set_track_map(recording, tracks)`; chỉ track `transcribe: true` được phiên âm.
 - `on_timeline`: bản ghi đã có clip trên timeline chưa. `ready: false`: Kdenlive chưa nạp xong clip.
 - `list_sources` liệt kê **mọi** clip trong bin (bản ghi, nhạc, SFX, ảnh, title). Dùng `id` làm `source` của `insert_clip`/`add_music`. Kiểm `list_sources` trước để khỏi nhập trùng. Nếu thiếu, gọi `import_media(path)` với đường dẫn tuyệt đối tới file media người dùng cung cấp hoặc SFX Myinstants đã tải theo `workflow` (không qua symlink).
+
+### Thư viện nhạc, SFX và meme
+
+MCP đọc `manifest.json` trong `%LOCALAPPDATA%\contextcut\assets`. Nếu đặt `CONTEXTCUT_ASSETS` thì thư mục này được ưu tiên. `path` tương đối được tính từ thư mục chứa manifest. Mỗi mục cần một `id` riêng, `kind` là `music`, `sfx` hoặc `meme`, cùng `title` và `path`. Ví dụ dưới đây minh họa cách ghi một âm đã tải về máy.
+
+```json
+{
+  "assets": [
+    {
+      "id": "vine-boom",
+      "kind": "sfx",
+      "title": "Vine Boom",
+      "path": "sfx/vine-boom.mp3",
+      "tags": ["giật mình", "nhấn mạnh"],
+      "source_url": "https://www.myinstants.com/en/instant/vine-boom-sound-70972/",
+      "license": null
+    }
+  ]
+}
+```
+
+- `list_assets(kind="sfx", query="vine", tags=["giat minh"])` tìm theo một phần tên, id, thẻ, nghệ sĩ hoặc ghi chú. Phải khớp đủ từng thẻ trong `tags`, nguyên thẻ. Cả hai cách tìm đều bỏ qua hoa thường, dấu tiếng Việt và khoảng trắng thừa.
+- `list_assets(issues_only=true)` liệt kê mục thiếu file (`missing`) hoặc chưa rõ nguồn hay giấy phép (`unverified`). Xem `unverified_fields` để biết cần kiểm tra `source_url`, `license` hay cả hai. Thông tin trong manifest do người dùng khai báo. Đọc `workflow` trước khi dùng âm từ Myinstants.
+- Nếu `in_bin` là true, dùng lại `source`. Nếu chưa nhập, kiểm file và quyền sử dụng trước khi gọi `import_media(path=abs_path)`. Công cụ tìm kiếm chỉ đọc thư viện.
 
 ### Góc quay của bạn bè (P4)
 

@@ -37,6 +37,30 @@ ContextCut là Kdenlive 26.08.2 sửa nhẹ, thêm cầu nối cho AI. Timeline 
 - `on_timeline`: bản ghi đã có clip trên timeline chưa. `ready: false`: Kdenlive chưa nạp xong clip.
 - `list_sources` liệt kê **mọi** clip trong bin (bản ghi, nhạc, SFX, ảnh, title). Dùng `id` làm `source` của `insert_clip`/`add_music`. Kiểm `list_sources` trước để khỏi nhập trùng. Nếu thiếu, gọi `import_media(path)` với đường dẫn tuyệt đối tới file media người dùng cung cấp hoặc SFX Myinstants đã tải theo `workflow` (không qua symlink).
 
+## Thư viện nhạc, SFX và meme
+
+MCP đọc `manifest.json` trong `%LOCALAPPDATA%\contextcut\assets`. Nếu đặt `CONTEXTCUT_ASSETS` thì thư mục này được ưu tiên. `path` tương đối được tính từ thư mục chứa manifest. Mỗi mục cần một `id` riêng, `kind` là `music`, `sfx` hoặc `meme`, cùng `title` và `path`. Ví dụ dưới đây minh họa cách ghi một âm đã tải về máy.
+
+```json
+{
+  "assets": [
+    {
+      "id": "vine-boom",
+      "kind": "sfx",
+      "title": "Vine Boom",
+      "path": "sfx/vine-boom.mp3",
+      "tags": ["giật mình", "nhấn mạnh"],
+      "source_url": "https://www.myinstants.com/en/instant/vine-boom-sound-70972/",
+      "license": null
+    }
+  ]
+}
+```
+
+- `list_assets(kind="sfx", query="vine", tags=["giat minh"])` tìm theo một phần tên, id, thẻ, nghệ sĩ hoặc ghi chú. Phải khớp đủ từng thẻ trong `tags`, nguyên thẻ. Cả hai cách tìm đều bỏ qua hoa thường, dấu tiếng Việt và khoảng trắng thừa.
+- `list_assets(issues_only=true)` liệt kê mục thiếu file (`missing`) hoặc chưa rõ nguồn hay giấy phép (`unverified`). Xem `unverified_fields` để biết cần kiểm tra `source_url`, `license` hay cả hai. Thông tin trong manifest do người dùng khai báo. Đọc `workflow` trước khi dùng âm từ Myinstants.
+- Nếu `in_bin` là true, dùng lại `source`. Nếu chưa nhập, kiểm file và quyền sử dụng trước khi gọi `import_media(path=abs_path)`. Công cụ tìm kiếm chỉ đọc thư viện.
+
 ## Góc quay của bạn bè (P4)
 
 Mặc định chỉ dùng POV của Nhan. Chỉ thêm góc quay khi Nhan yêu cầu. Lưu project trước để có thư mục đi kèm chứa `pov.json`.

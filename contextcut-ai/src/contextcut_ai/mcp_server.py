@@ -589,22 +589,32 @@ def build_server(bridge: BridgeClient | None = None) -> MCPServer:
     @read_tool
     async def list_assets(
         kind: Annotated[assets.AssetKind | None, Field(description="Lọc loại music, sfx hoặc meme")] = None,
-        tags: Annotated[list[str] | None, Field(description="Asset phải có đủ các thẻ này")] = None,
+        tags: Annotated[list[str] | None, Field(description="Asset phải có đủ các thẻ này (không phân biệt hoa thường, dấu)")] = None,
+        query: Annotated[str | None, Field(description="Chuỗi con trong tên, id, thẻ, ghi chú hoặc người thể hiện; không cần dấu")] = None,
+        issues_only: Annotated[bool, Field(description="Chỉ asset thiếu file hoặc chưa rõ nguồn/giấy phép")] = False,
     ) -> str:
-        """Liệt kê asset trong thư viện, tình trạng file, giấy phép và id nguồn nếu đã có trong bin."""
+        """Tìm asset trong thư viện (nhạc, SFX, meme): tình trạng file, giấy phép và id nguồn nếu đã có trong bin.
+        issues_only=true trả thêm unverified_fields để kiểm nguồn và giấy phép. Xem workflow trước khi dùng."""
         try:
-            entries = [asset for asset in assets.load() if (kind is None or asset.kind == kind)
-                       and set(tags or ()).issubset(asset.tags)]
+            entries = assets.search(assets.load(), kind, tags, query)
         except assets.AssetError as exc:
             raise ToolError(str(exc)) from exc
-        sources = bin_by_path(await all_sources()) if entries else {}
-        result = []
+        rows = []
         for asset in entries:
             path = assets.abs_path(asset)
-            src = sources.get(assets.path_key(path))
-            result.append(asset.model_dump() | {"abs_path": path.as_posix(), "missing": not path.is_file(),
-                                               "unverified": not asset.license or not asset.source_url,
-                                               "in_bin": src is not None, "source": src["id"] if src else None})
+            missing, fields = not path.is_file(), assets.unverified_fields(asset)
+            if not issues_only or missing or fields:
+                rows.append((asset, path, missing, fields))
+        sources = bin_by_path(await all_sources()) if rows else {}
+        result = []
+        for asset, path, missing, fields in rows:
+            # abs_path đã resolve, dùng cùng quy tắc so đường dẫn với bin_by_path.
+            src = sources.get(path.as_posix().casefold())
+            item = asset.model_dump() | {"abs_path": path.as_posix(), "missing": missing, "unverified": bool(fields),
+                                         "in_bin": src is not None, "source": src["id"] if src else None}
+            if issues_only:
+                item["unverified_fields"] = fields
+            result.append(item)
         return compact({"assets": result})
 
     @tool(PROJECT_DATA)

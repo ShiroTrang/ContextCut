@@ -5,7 +5,7 @@ import json
 import pytest
 from mcp import Client
 
-from contextcut_ai import assets
+from contextcut_ai import assets, guide
 from contextcut_ai.bridge_client import BridgeClient
 from contextcut_ai.mcp_server import build_server
 
@@ -44,6 +44,29 @@ def test_broken_manifest_names_field(library, contents, field):
     (library / "manifest.json").write_text(contents, encoding="utf-8")
     with pytest.raises(assets.AssetError, match=field):
         assets.load()
+
+
+@pytest.mark.anyio
+async def test_guide_manifest_can_reuse_unverified_myinstants_sound(library, bridge):
+    section = guide.find_topic("software").body.split("## Thư viện nhạc, SFX và meme", 1)[1]
+    example = section.split("```json", 1)[1].split("```", 1)[0]
+    manifest = library / "manifest.json"
+    manifest.write_text(example, encoding="utf-8")
+    sound = library / "sfx" / "vine-boom.mp3"
+    sound.parent.mkdir()
+    sound.touch()
+    bridge.responses["list_sources"] = {"sources": [{"id": "8", "path": sound.as_posix()}]}
+    async with Client(build_server(BridgeClient(bridge.path))) as client:
+        result = await client.call_tool("list_assets", {
+            "kind": "sfx", "query": "vine", "tags": ["giat minh"], "issues_only": True,
+        })
+        assert not result.is_error
+        [item] = json.loads(result.content[0].text)["assets"]
+        assert item["id"] == "vine-boom" and item["source"] == "8" and item["in_bin"]
+        assert item["source_url"].startswith("https://www.myinstants.com/") and item["unverified"]
+        assert not item["missing"] and item["license"] is None
+    assert manifest.read_text(encoding="utf-8") == example
+    assert [method for method, _ in bridge.calls] == ["list_sources"]
 
 
 @pytest.mark.anyio

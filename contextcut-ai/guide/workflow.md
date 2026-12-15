@@ -72,7 +72,7 @@ Người dùng quay buổi chơi bằng OBS, kéo vào ContextCut, rồi nhờ a
 
 Nhan đã duyệt trước SFX và meme SFX từ [Myinstants Sound Effects](https://www.myinstants.com/en/categories/sound%20effects/us/), ví dụ [Vine Boom](https://www.myinstants.com/en/instant/vine-boom-sound-70972/). Được tự chọn, tải và dùng trong đoạn đã duyệt, kể cả khi âm chưa có trong thư viện hoặc chưa rõ giấy phép. Không cần hỏi lại từng âm.
 
-1. Kiểm `list_assets(kind="sfx")` và `list_sources` để dùng lại file có sẵn. Nếu thiếu, dùng **Download MP3** trên trang của âm, lưu file cùng tài nguyên dự án rồi gọi `import_media(path)` với đường dẫn tuyệt đối. MCP nhận file cục bộ. Nếu client không tải được, báo tên và link âm còn thiếu.
+1. Tìm trong `list_assets(kind="sfx", query="vine boom")` và `list_sources` để dùng lại file có sẵn. Có thể tìm theo thẻ như `tags=["giat minh"]`. Xem cách ghi manifest trong `software`. Nếu thiếu, dùng **Download MP3** trên trang của âm, lưu file cùng tài nguyên dự án rồi gọi `import_media(path)` với đường dẫn tuyệt đối. MCP nhận file cục bộ. Nếu client không tải được, báo tên và link âm còn thiếu.
 2. Dùng SFX để nhấn một phản ứng hoặc cú cắt, theo hạn mức trong `editing-rules`. Ghi tên và URL trang của từng âm đã dùng trong báo cáo dựng.
 3. Khi chưa xác minh được giấy phép, báo rõ cho Nhan trước khi đăng hoặc kiếm tiền. Nếu ghi vào manifest, đặt `kind="sfx"`, `source_url` là trang của âm và để trống `license` khi chưa rõ để `list_assets` trả `unverified: true`.
 
