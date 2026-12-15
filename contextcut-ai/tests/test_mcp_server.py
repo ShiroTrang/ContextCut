@@ -15,7 +15,7 @@ from mcp import Client
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 from p2_fixture import make_frame_code_video, make_obs_mkv, read_frame_code  # noqa: E402
 
-from contextcut_ai import guide, moments, outline, paths, trackmap, vision
+from contextcut_ai import guide, media, moments, outline, paths, trackmap, vision
 from contextcut_ai.analysis import asr, beats
 from contextcut_ai.analysis.events import make_event
 from contextcut_ai.bridge_client import BridgeClient
@@ -217,6 +217,36 @@ async def test_pov_cut_guard_and_schema(mcp, bridge, tmp_path, obs_mkv, monkeypa
     })))
     assert allowed["ok"] and not allowed["errors"]
     assert sum("Điểm nhấn đã nghe lại" in w["message"] for w in allowed["warnings"]) == 3
+
+
+async def test_save_hint_before_analysis(mcp, bridge):
+    bridge.responses["get_editor_state"]["project"].update(path=None, companion_dir=None)
+    state = json.loads(text_of(await mcp.call_tool("get_editor_state", {})))
+    assert "Ctrl+S" in state["save_hint"]
+    assert bridge.calls == [("get_editor_state", None)]
+    result = await mcp.call_tool("transcribe", {"recording": "4"})
+    assert result.is_error and "Ctrl+S" in text_of(result)
+    assert all(method == "get_editor_state" for method, _ in bridge.calls)
+
+
+@pytest.mark.parametrize("failed", [False, True])
+async def test_import_profile_advice_keeps_success(mcp, bridge, monkeypatch, failed):
+    path = "D:/OBS/Minh.mp4"
+    bridge.responses["import_media"]["source"].update(path=path, type="av", has_video=True)
+    def probe(filename, *, timeout):
+        assert filename == path and 0 < timeout <= 5
+        if failed:
+            raise subprocess.TimeoutExpired("ffprobe", timeout)
+        return media.Probe(70.0, True, [], media.VideoInfo(0, Fraction(30), 1920, 1080, rotation=270))
+
+    monkeypatch.setattr(media, "probe", probe)
+    out = json.loads(text_of(await mcp.call_tool("import_media", {"path": path})))
+    assert out["batch_id"] == "b-3" and out["source"]["path"] == path
+    assert bridge.calls == [("import_media", {"path": path}), ("get_editor_state", None)]
+    if failed:
+        assert out["profile_advice"]["code"] == "profile_unchecked"
+    else:
+        assert out["profile_advice"]["display_aspect_ratio"] == "9:16"
 
 
 async def test_get_editor_state_passthrough(mcp, bridge):
@@ -1035,6 +1065,8 @@ async def test_add_subtitles_preview_and_apply(mcp, bridge, tmp_path, obs_mkv):
     assert [(l["start_f"], l["end_f"], l["text"], l["speaker"]) for l in preview["lines"]] == [
         (30, 66, "Ủa alo?", "Nhan"), (120, 156, "Nghe nè.", "bạn bè")]
     assert preview["lines"][0]["tc"] == "00:00.30"
+    assert preview["review"][0]["index"] == 0 and preview["review"][0]["reasons"] == ["low_conf"]
+    assert preview["review"][0]["words"][0]["w"] == "alo?"
     assert not [c for c in bridge.calls if c[0] == "apply_operations"]
     out = json.loads(text_of(await mcp.call_tool("add_subtitles", {})))
     assert out["batch_id"] == "b-1" and out["lines"] == 2
@@ -1045,6 +1077,29 @@ async def test_add_subtitles_preview_and_apply(mcp, bridge, tmp_path, obs_mkv):
     assert add["type"] == "add_subtitles"
     assert add["items"] == [{"start_f": 30, "end_f": 66, "text": "Ủa alo?", "speaker": "Nhan"},
                             {"start_f": 120, "end_f": 156, "text": "Nghe nè.", "speaker": "bạn bè"}]
+
+
+async def test_subtitle_corrections_validate_against_preview_and_keep_timing(mcp, bridge, tmp_path, obs_mkv):
+    companion = tmp_path / "P.contextcut"
+    with_companion(bridge, companion, obs_mkv)
+    write_transcript(companion, obs_mkv)
+    edit = {"start_f": 30, "end_f": 66, "before": "Ủa alo?", "after": "Ủa a lô?"}
+    for bad in ([edit, edit], [edit | {"end_f": 65}], [edit | {"before": "Sai"}],
+                [edit | {"after": " "}], [edit | {"after": "a\nb"}], [edit | {"after": "X" * 43}]):
+        result = await mcp.call_tool("add_subtitles", {"corrections": bad})
+        assert result.is_error
+    params = {"corrections": [edit]}
+    preview = json.loads(text_of(await mcp.call_tool("add_subtitles", params | {"preview": True})))
+    assert preview["lines"][0]["text"] == edit["after"]
+    assert "_words" not in preview["lines"][0]
+    assert preview["review"][0]["words"][0]["w"] == "alo?"
+    assert not [c for c in bridge.calls if c[0] == "apply_operations"]
+    result = await mcp.call_tool("add_subtitles", params)
+    assert not result.is_error
+    assert applied_ops(bridge)["ops"][1]["items"][0] == {
+        "start_f": 30, "end_f": 66, "text": "Ủa a lô?", "speaker": "Nhan"}
+    original = json.loads(text_of(await mcp.call_tool("add_subtitles", {"preview": True})))
+    assert original["lines"][0]["text"] == edit["before"]
 
 
 async def test_add_subtitles_range_speakers_and_append(mcp, bridge, tmp_path, obs_mkv):

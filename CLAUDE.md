@@ -91,7 +91,9 @@ powershell -NoProfile -ExecutionPolicy Bypass -File packaging\run.ps1
 
 ## Giai đoạn
 
-Mỗi giai đoạn chạy trong **một session mới**: đọc ghi chú bàn giao trước, viết kế hoạch `docs/plans/Pn.md`, làm, kiểm cổng, commit, viết `docs/handoff/Pn.md` (đã xong, lệch thiết kế, lệnh, việc dở). Giai đoạn lớn chia nhiều session, mỗi session kết thúc bằng thứ chạy được và một commit. Hỏi Nhan trước khi push.
+Từ sau P5e, giữ phiên chính làm điều phối. Ưu tiên tạo một phiên con riêng cho từng giai đoạn khi công cụ hỗ trợ. Ưu tiên worker Claude Opus 5.5 qua Claude Code CLI và dùng tối đa 3 worker GPT-6.2 Sol. Quy tắc giao diện ở trên vẫn áp dụng. Phiên chính chia phạm vi, duyệt thay đổi, tích hợp, kiểm thử và báo kết quả. Worker không tự push hay sửa cấu hình client.
+
+Đầu giai đoạn đọc `.claude/handoffs/LATEST.md` và tài liệu bàn giao gần nhất, viết kế hoạch `docs/plans/Pn.md`, làm, kiểm cổng và ghi `docs/handoff/Pn.md` (đã xong, lệch thiết kế, lệnh, việc dở). Giai đoạn lớn chia nhiều phiên, mỗi phiên triển khai kết thúc bằng thứ chạy được và một commit. Hỏi Nhan trước khi push. **Trước khi hết quota**, phiên chính phải cập nhật `.claude/handoffs/LATEST.md` và bản cùng nội dung có ngày giờ, kể cả khi việc đang dở. Giữ hai bản ở máy, ngoài Git.
 
 | GĐ | Nội dung | Trạng thái |
 | --- | --- | --- |
@@ -100,6 +102,6 @@ Mỗi giai đoạn chạy trong **một session mới**: đọc ghi chú bàn gi
 | P2 | Phụ đề chuẩn timing, vision, xuất, `zoom` | **Xong** 22/10/2026 trừ một cổng: P2a phiên âm + phụ đề (`docs/handoff/P2a.md`; **đo timing < 100 ms còn chờ mốc tay của Nhan**), P2b xem hình + `zoom` (`docs/handoff/P2b.md`), P2c `export` (xác nhận trong app, NVENC → x264, ffprobe) + `open_project`, review cả P2 (`docs/handoff/P2c.md`, có tóm tắt P2) |
 | P3 | Dàn ý, `find_moments`, `detect_beats`, `beat_montage` | **Xong 14/12/2026**. Nhan chấm 4,2/5 cho cú cắt mỉa và 5 pha hù theo Can Can trên Content Warning. Lệch phách tối đa 0,92 frame. Xem `docs/handoff/P3e.md` và `docs/measurements/P3-moments.md`. |
 | P4 | Multi-POV, placeholder, sync | **Xong 15/12/2026**. Nhan duyệt v4 viền vàng. Hai bản OBS Nhan và Quân khớp tự động +10.769 frame ở 60 fps bằng tiếng và 6 lần chuyển cảnh chung, sai tối đa 1 frame. Đã kiểm thay khung chờ, hoàn tác và mở lại. Xem `docs/handoff/P4c.md`. |
-| P5 | Giao diện Dễ, dock Hoạt động AI, zip portable, logo | **Đang làm**. P5a có Hoạt động AI và `get_batch_status`. Chỉ người dựng bấm Giữ trên dự án thật. P5b có bố cục Dễ/Pro và logo. P5c có thiết lập lần đầu, chạy lại bằng `--setup`. Chỉ ghi cấu hình MCP sau khi người dùng xem trước và xác nhận từng đích. P5d có bản ZIP thử Windows và kiểm tra tự động. **Cổng P5 còn mở**. Cần một người bạn trên máy khác tự tạo video có phụ đề dưới 15 phút. Chưa chia sẻ khi chưa có phép. Xem `docs/handoff/P5c.md`, `docs/handoff/P5d.md` và `docs/plans/P5.md`. |
+| P5 | Giao diện Dễ, dock Hoạt động AI, zip portable, logo | P5a–d có Hoạt động AI, Dễ/Pro, logo, thiết lập `--setup` và ZIP. Chỉ người dựng bấm Giữ trên dự án thật. Chỉ ghi cấu hình MCP sau khi xem trước và xác nhận từng đích. P5e có RC2 sau phản hồi của Minh (khoảng 13 phút, 4/5). **Đạt mốc thời gian theo báo cáo**, chờ xác nhận tự làm từ ZIP không cần hỏi. Quân là lượt riêng. Chỉ chia sẻ khi có phép. Xem `docs/handoff/P5e.md` và `docs/plans/P5.md`. |
 | P6 | Hiệu ứng, thư viện meme/SFX | Chưa |
 | P7 | Series "100 ngày" | Chưa |

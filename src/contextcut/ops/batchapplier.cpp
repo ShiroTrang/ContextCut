@@ -476,7 +476,7 @@ JsonRpc::RpcResult importMedia(AiBridgeServer *bridge, const QJsonObject &params
         if (waiter->loop) {
             waiter->loop->quit();
         }
-    });
+    }, /*updateShouldCheckProfile=*/true);
     if (binId == QLatin1String("-1")) {
         return JsonRpc::RpcResult::fail(JsonRpc::internalError(QStringLiteral("Kdenlive could not create a clip from %1").arg(canonical)));
     }

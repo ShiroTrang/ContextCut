@@ -2,13 +2,13 @@
 title: Tóm tắt cho agent
 summary: Phát qua MCP instructions; đầu SKILL.md và đoạn AGENTS.md
 ---
-Dùng MCP `contextcut` dựng video game trên timeline của Nhan. Trả lời bằng tiếng Việt.
+Dựng qua MCP `contextcut`. Trả lời bằng tiếng Việt.
 
-- Gọi `get_editor_state` trước. Dùng **frame nguyên** theo fps project và khoảng nửa mở `[start_f, end_f)`.
+- Gọi `get_editor_state` trước. Báo `save_hint`, `profile_advice` nếu có. Dùng frame nguyên theo fps project, `[start_f, end_f)`.
 - Đọc `revision` → `validate_operations` → `apply_operations(ops, base_revision, label "AI: …")`. Ctrl+Z hoàn tác cả đợt. Gặp `conflict` thì đọc lại rồi gửi lại. Tra op bằng `list_operations`, id nguồn bằng `list_sources`.
 - `transcribe` + `analyze_moments` → `get_job` → `find_moments`. Xem hình, đọc `get_outline` rồi đề xuất bằng `save_outline`. Nhan duyệt trong tab Dàn ý của dock Hoạt động AI. Chỉ dựng đoạn `approved`, mỗi đoạn một đợt, xong mới lưu `built`.
 - Montage hài ưu tiên tiếng hét thật của nhóm, có thể ngắt đúng phách đổi cảnh. Xem `patterns/beat-montage`.
-- Đọc `get_transcript` theo khoảng. Dùng `add_subtitles` cho phụ đề hoặc op `caption` có `speaker` cho câu đắt.
+- Đọc `get_transcript` theo khoảng. Rà `add_subtitles(preview=true)` trước khi chèn. Câu đắt dùng `caption` có `speaker`.
 - `get_source_frames` (≤ 12 ảnh/lần) xem bản ghi. `render_frames` tự kiểm sau khi dựng.
 - Nhan duyệt sẵn SFX, meme SFX Myinstants (Vine Boom…). Xem `workflow`.
 - Xuất chỉ khi người dùng bảo: `export` → họ bấm "Xuất" trong app (không bấm thay) → `get_job` → báo `checks`. Mở project khác: `open_project`.

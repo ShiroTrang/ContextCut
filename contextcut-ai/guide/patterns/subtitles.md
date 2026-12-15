@@ -10,7 +10,8 @@ Phụ đề lệch timing là một phản mục tiêu: câu phải hiện đún
 ## Phụ đề đầy đủ
 
 - Tool `add_subtitles(start_f?, end_f?)`: lấy lời trong khoảng theo timeline đang mở, ngắt dòng ≤ 42 ký tự ở chỗ nghỉ, đưa vào track phụ đề của Kdenlive. Một bước undo.
-- `preview: true` trước khi áp dụng đoạn dài, để đọc thử vài dòng và báo người dùng số dòng.
+- Dùng `preview=true` trước khi chèn. Mỗi mục `review` trỏ tới `lines[index]` tính từ 0. `fast_reading` là trên 20 ký tự/giây. Với `low_conf`, dùng `words` và mốc frame để nghe lại từ nghi vấn. Đừng tự đổi từ chỉ vì điểm thấp. Lỗi từ lóng hay đồng âm cũng có thể xảy ra ở từ có điểm cao.
+- Khi đã xác minh, truyền `corrections` cho `add_subtitles`. Ví dụ nếu nghe rõ “FOMO” mà máy ghi “promo”, dùng `[{"start_f":30,"end_f":92,"before":"Tôi bị promo.","after":"Tôi bị FOMO."}]`. Sao đúng cả dòng gốc và hai mốc từ bản xem trước. Xem thử rồi gửi lại cùng danh sách khi chèn, giữ nguyên khoảng, người nói và `max_chars`. Mỗi lần tạo lại phụ đề cần gửi lại các sửa đổi vì transcript nguồn giữ nguyên. Nếu dữ liệu lệch thì đọc lại preview gốc.
 - Mặc định thay phụ đề cũ trong khoảng (`replace`). Muốn giữ phụ đề người dùng tự gõ thì `replace: false` và chọn khoảng không chồng.
 - Dựng xong (cắt, dời) rồi mới thêm phụ đề đầy đủ. Cắt sau khi đã có phụ đề cũng được: `cut_range` dời phụ đề theo.
 - Hai người nói chồng nhau lâu thì thành một dòng hai hàng "– …".

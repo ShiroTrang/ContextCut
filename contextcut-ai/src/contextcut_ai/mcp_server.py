@@ -25,7 +25,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 from mcp.server.mcpserver.resources import TextResource
 from mcp.server.mcpserver.utilities.types import Image
 from mcp.types import ToolAnnotations
-from pydantic import Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from . import __version__, assets, captions, cutcheck, exporter, game_presets, guide, jobs, media, moments, montage
 from . import outline as outline_file
@@ -77,6 +77,29 @@ FramesOn = Annotated[Literal["source", "timeline"], Field(
 
 JOB_FIELDS = ("id", "kind", "status", "stage", "progress", "eta_s", "created_at", "started_at", "finished_at", "result",
               "error")
+
+
+class SubtitleCorrection(BaseModel):
+    """Một dòng từ preview và chính tả đã kiểm chứng. Không sửa mốc hoặc transcript."""
+    model_config = ConfigDict(extra="forbid", strict=True)
+    start_f: int = Field(ge=0)
+    end_f: int = Field(gt=0)
+    before: str = Field(min_length=1)
+    after: str = Field(min_length=1, max_length=161)
+
+
+def correct_subtitles(lines: list[dict], corrections: list[SubtitleCorrection], max_chars: int) -> None:
+    # Chỉ sửa bản dựng trong bộ nhớ. Một mục lệch preview thì bỏ cả đợt trước khi gửi sang app.
+    remaining = {(line["start_f"], line["end_f"], line["text"]): line for line in lines}
+    for edit in corrections:
+        line = remaining.pop((edit.start_f, edit.end_f, edit.before), None)
+        if line is None:
+            raise ToolError(f"Dòng ở frame {edit.start_f} bị trùng hoặc không khớp. Gọi lại add_subtitles(preview=true).")
+        rows = edit.after.split("\n")
+        if (len(rows) != edit.before.count("\n") + 1
+                or any(not row.strip() or len(row) > max_chars or not row.isprintable() for row in rows)):
+            raise ToolError(f"Giữ số hàng, chỉ dùng chữ hiển thị được và tối đa {max_chars} ký tự mỗi hàng.")
+        line["text"] = edit.after
 
 
 def job_view(job: dict[str, Any]) -> dict[str, Any]:
@@ -369,7 +392,11 @@ def build_server(bridge: BridgeClient | None = None) -> MCPServer:
         """Trạng thái ContextCut: project, fps (phân số num/den), kích thước, sequence, playhead_f, vùng chọn,
         track (id, tag V1/A1, tên, loại, khoá/ẩn/tắt tiếng), số clip/marker/bản ghi, revision. Gọi đầu tiên.
         Chỉ có số lượng: tên và chi tiết bản ghi ở list_recordings, clip và marker ở get_timeline."""
-        return await call("get_editor_state")
+        state = await bridge_call("get_editor_state")
+        if not state["project"].get("companion_dir"):
+            state["save_hint"] = ("Nếu cần phiên âm hoặc phân tích, nhắc người dựng nhấn Ctrl+S ngay để lưu "
+                                  "dự án .kdenlive. Đọc lại get_editor_state sau khi lưu.")
+        return compact(state)
 
     def range_timecode(span: dict, fps: dict) -> str:
         def elapsed(frame: int) -> str:
@@ -874,8 +901,24 @@ def build_server(bridge: BridgeClient | None = None) -> MCPServer:
         path: Annotated[str, Field(min_length=1, description="Đường dẫn tuyệt đối tới file video/âm thanh/ảnh, vd. D:/Nhạc/Can Can.mp3")],
     ) -> str:
         """Nhập một file media (video, nhạc, SFX, ảnh) vào bin để dùng làm source; một bước undo. Chỉ nhận đuôi media,
-        không nhận file qua symlink. Trả source (id, độ dài, ready); chưa ready thì đợi rồi xem list_sources."""
-        return await call("import_media", {"path": path}, resend=False)
+        không nhận file qua symlink. Trả source (id, độ dài, ready); chưa ready thì đợi rồi xem list_sources.
+        Nếu có profile_advice, báo người dựng trước khi chèn clip và đọc lại get_editor_state sau khi đổi profile."""
+        result = await bridge_call("import_media", {"path": path}, resend=False)
+        source = result["source"]
+        if source.get("type") in ("video", "av"):
+            # Đã nhập thành công. Lỗi đọc thêm metadata không được khiến agent nhập lại lần hai.
+            try:
+                state = await bridge_call("get_editor_state")
+                profile = state["profile"]
+                if profile["width"] > profile["height"]:
+                    probe = await asyncio.to_thread(media.probe, path, timeout=4)
+                    if advice := media.portrait_advice(probe.video, profile):
+                        result["profile_advice"] = advice
+            except (ToolError, OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError, paths.ToolMissing):
+                result["profile_advice"] = {"code": "profile_unchecked", "message": (
+                    "Clip đã nhập. Kiểm tra khung hình của clip và dự án trước khi dựng. "
+                    "Nếu app hỏi đổi profile, để người dựng chọn rồi đọc lại get_editor_state.")}
+        return compact(result)
 
     @tool(PROJECT_DATA)
     async def set_track_map(
@@ -1190,11 +1233,14 @@ def build_server(bridge: BridgeClient | None = None) -> MCPServer:
         replace: Annotated[bool, Field(description="xoá phụ đề cũ bắt đầu trong khoảng trước khi thêm")] = True,
         preview: Annotated[bool, Field(description="chỉ trả các dòng sẽ thêm, không sửa timeline")] = False,
         max_chars: Annotated[int, Field(ge=20, le=80, description="ký tự tối đa mỗi dòng (design: 32–42)")] = 42,
+        corrections: Annotated[list[SubtitleCorrection] | None, Field(
+            description="Sửa chính tả đã xác nhận. Chép start_f, end_f, before (text gốc) từ preview, after là chữ mới.")] = None,
         label: Annotated[str | None, Field(min_length=1, max_length=200, description="nhãn bước undo")] = None,
     ) -> str:
         """Phụ đề đầy đủ: lấy lời thoại đã phiên âm trong khoảng (theo timeline đang mở), ngắt dòng ≤ max_chars ở
         chỗ nghỉ, mỗi dòng hiện từ đầu từ đầu tới cuối từ cuối, rồi đưa vào track phụ đề của Kdenlive trong MỘT bước undo
-        (Ctrl+Z). preview=true để xem trước. Cần transcript (transcribe). Câu đắt chọn lọc thì dùng op caption."""
+        (Ctrl+Z). preview=true để xem trước và rà review (index từ 0, low_conf hoặc fast_reading). corrections chỉ
+        áp dụng cho lần gọi hiện tại. Cần transcript (transcribe). Câu đắt chọn lọc thì dùng op caption."""
         segs, meta, store = await timed_segments(recording, "timeline")
         fps = meta["fps_value"]
         lo = start_f or 0
@@ -1209,12 +1255,19 @@ def build_server(bridge: BridgeClient | None = None) -> MCPServer:
             words = [w | {"end_f": min(w["end_f"], hi)} for w in s["words"] if lo <= w["start_f"] < hi]
             if words:
                 clipped.append(s | {"words": words})
-        lines = captions.build_lines(clipped, fps, max_chars=max_chars, min_chars=min(32, max_chars - 10))
+        lines = captions.build_lines(clipped, fps, max_chars=max_chars, min_chars=min(32, max_chars - 10),
+                                     keep_words=preview)
         for line in lines:
             line["end_f"] = max(line["start_f"] + 1, min(line["end_f"], hi))
+        if corrections:
+            correct_subtitles(lines, corrections, max_chars)
         tc = transcript.timecode
         if preview:
+            review = captions.review_lines(lines, clipped, fps)
+            for line in lines:
+                del line["_words"]
             return compact({"preview": True, "count": len(lines), "range": [lo, hi],
+                            "review": review,
                             "lines": [line | {"tc": tc(line["start_f"], fps)} for line in lines]})
         if not lines:
             raise ToolError(f"Không có lời thoại nào trong khoảng {tc(lo, fps)}–{tc(hi, fps)} (xem get_transcript).")

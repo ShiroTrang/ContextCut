@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import gc
 import importlib.util
+import os
 import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -84,7 +85,16 @@ class ModelInfo:
         try:
             if self.filename:
                 return hf_hub_download(self.repo, self.filename, local_files_only=not allow_download)
-            if allow_download and report:
+            if not allow_download:
+                return snapshot_download(self.repo, local_files_only=True)
+
+            snapshot_options: dict[str, Any] = {}
+            windows = os.name == "nt"
+            if windows:
+                # The Hub first assumes symlinks are supported while it probes the cache.
+                # Serial file downloads keep another worker from using that provisional result.
+                snapshot_options["max_workers"] = 1
+            if report:
                 # The hub supplies the file count, not a byte count. Keep overall job
                 # progress separate so a completed download never looks like a finished transcription.
                 from tqdm.auto import tqdm
@@ -97,10 +107,18 @@ class ModelInfo:
                             report(f"Đang tải {name} · {count}/{self.total} tệp")
                             yield item
 
-                folder = snapshot_download(self.repo, tqdm_class=DownloadFiles)
-                report(f"Đang nạp {name}")
-                return folder
-            return snapshot_download(self.repo, local_files_only=not allow_download)
+                snapshot_options["tqdm_class"] = DownloadFiles
+
+            try:
+                folder = snapshot_download(self.repo, **snapshot_options)
+            except OSError as e:
+                if not windows or getattr(e, "winerror", None) != 1314:
+                    raise
+                # Retry the symlink privilege failure once, reusing the same Hub cache.
+                folder = snapshot_download(self.repo, **snapshot_options)
+            if report:
+                report(f"Đang nạp {self.name}")
+            return folder
         except (LocalEntryNotFoundError, FileNotFoundError, OSError) as e:
             if allow_download:
                 raise

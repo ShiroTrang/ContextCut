@@ -9,7 +9,8 @@ Người dùng quay buổi chơi bằng OBS, kéo vào ContextCut, rồi nhờ a
 
 ## Các bước
 
-1. Gọi `get_editor_state` rồi `list_recordings`. Kiểm `track_map` (Mic, Discord, game), dùng `set_track_map` khi Nhan báo sơ đồ sai.
+1. Gọi `get_editor_state` rồi `list_recordings`. Có `save_hint` và cần phân tích thì nhắc Ctrl+S ngay. Kiểm `track_map` (Mic, Discord, game), dùng `set_track_map` khi Nhan báo sơ đồ sai.
+   Khi nhập clip đầu, kiểm khung nguồn và dự án trước khi dựng. Nếu `import_media` trả `profile_advice`, báo người dựng. Nếu muốn giữ video dọc, chọn Switch khi app đề nghị đúng khung hoặc chọn profile dọc trong Project > Project Settings. Để người dựng quyết định. Sau khi đổi, đọc lại `get_editor_state`, `list_recordings` và tính lại frame theo fps mới. Video dọc xuất bằng preset `project`.
 2. Gọi `transcribe(recording)` và `analyze_moments(recording, game=…)` (xem `games`). Theo dõi từng `job_id` bằng `get_job(job_id, wait_s=50)` đến khi xong. Báo dung lượng model và hỏi Nhan trước khi gọi lại với `allow_download=true`.
 3. Gọi `find_moments` với `kinds`, `min_score` và khoảng frame cần đọc. `said` là lời quanh khoảnh khắc. Đọc `get_transcript(on="source", words=true)` theo khoảng khi cần mốc từng từ. Trước khi đưa cảnh chết, quái xuất hiện hay ai đó ngã vào dàn ý hoặc montage, dùng `get_source_frames(recording, frames)` quanh mốc để xác nhận, tối đa 12 ảnh/lần. Nếu giữ ứng viên chưa xác nhận trong dàn ý, ghi "chưa xem hình" trong `reason`. Đoạn `beat_montage` thì không được bỏ qua bước này: mỗi khoảng là một khoảnh khắc đã xem hình (≤ 6 giây quanh mốc), `note` ghi thấy gì trên màn; không có khoảnh khắc nào thấy rõ thì đừng đề xuất montage.
    `save_outline` từ chối khoảng mới của đoạn `beat_montage` nếu chưa xem ít nhất một frame trong khoảng bằng `get_source_frames` trong phiên này.
@@ -26,7 +27,7 @@ Người dùng quay buổi chơi bằng OBS, kéo vào ContextCut, rồi nhờ a
 
 ## Phụ đề
 
-- Phụ đề đầy đủ: `add_subtitles(start_f?, end_f?)` sau khi đã dựng xong đoạn; `preview: true` để đọc thử trước. Một bước undo.
+- Dựng xong đoạn rồi gọi `add_subtitles(preview=true)`. Xem `review` và hướng dẫn `patterns/subtitles` để sửa chính tả đã kiểm chứng. Chèn trong một bước undo.
 - Câu đắt: op `caption` có `speaker`, mốc từ `get_transcript(words=true)`; style theo người nói tự điền. Xem `get_guide("patterns/subtitles")`.
 
 ## Xem hình

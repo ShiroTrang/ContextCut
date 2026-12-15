@@ -94,7 +94,7 @@ def test_model_progress_only_after_opt_in(monkeypatch):
     from contextcut_ai.analysis.asr import MODELS
     events = []
 
-    def local_snapshot(repo, local_files_only=False, tqdm_class=None):
+    def local_snapshot(repo, local_files_only=False, tqdm_class=None, max_workers=None):
         if local_files_only:
             assert tqdm_class is None
         else:
