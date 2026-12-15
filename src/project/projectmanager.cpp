@@ -4,6 +4,7 @@ SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-KDE-Accepted-GPL
 */
 
 #include "projectmanager.h"
+#include "contextcut/app/workspace.h" // ContextCut: keep temporary Easy panels out of project files
 #include "bin/bin.h"
 #include "bin/projectclip.h"
 #include "bin/projectitemmodel.h"
@@ -1435,8 +1436,8 @@ void ProjectManager::prepareSave()
     pCore->projectItemModel()->saveProperty(QStringLiteral("kdenlive:documentnotesversion"), QStringLiteral("2"));
     pCore->projectItemModel()->saveProperty(QStringLiteral("kdenlive:docproperties.opensequences"), pCore->window()->openedSequences().join(QLatin1Char(';')));
     pCore->projectItemModel()->saveProperty(QStringLiteral("kdenlive:docproperties.activetimeline"), m_activeTimelineModel->uuid().toString());
-    KDDockWidgets::LayoutSaver dockLayout(KDDockWidgets::RestoreOption_AbsoluteFloatingDockWindows);
-    pCore->projectItemModel()->saveProperty(QStringLiteral("kdenlive:docproperties.layout"), QString(dockLayout.serializeLayout()));
+    // ContextCut: persist the native layout even if the transient Easy view is active.
+    pCore->projectItemModel()->saveProperty(QStringLiteral("kdenlive:docproperties.layout"), QString::fromUtf8(ContextCut::Workspace::layoutForSave(pCore->window())));
 }
 
 void ProjectManager::slotResetProfiles(bool reloadThumbs)
@@ -1527,6 +1528,11 @@ void ProjectManager::slotSwitchTrackTarget()
 
 const QString ProjectManager::getDefaultProjectFormat()
 {
+    // ContextCut: prefer 1080p60 for first-run gameplay projects. Keep the timezone fallback for reduced MLT installations.
+    const auto gameplay = QStringLiteral("atsc_1080p_60");
+    if (ProfileRepository::get()->profileExists(gameplay)) {
+        return gameplay;
+    }
     // On first run, lets use an HD1080p profile with fps related to timezone country. Then, when the first video is added to a project, if it does not match
     // our profile, propose a new default.
     QTimeZone zone;

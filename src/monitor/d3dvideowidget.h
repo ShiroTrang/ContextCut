@@ -23,6 +23,7 @@ public Q_SLOTS:
     void renderVideo() override;
 
 private:
+    void releaseDeviceObjects(); // ContextCut: also used if the Qt scene graph changes devices
     enum Stage { VertexStage, FragmentStage };
     void prepareShader(Stage stage);
     QByteArray compileShader(Stage stage, const QByteArray &source, const QByteArray &entryPoint);

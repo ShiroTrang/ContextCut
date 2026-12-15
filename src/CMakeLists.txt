@@ -187,22 +187,23 @@ ecm_target_qml_sources(kdenliveLib
     dialogs/Simplesplash.qml
 )
 
-qt_add_resources(kdenlive_extra_SRCS icons.qrc uiresources.qrc)
+qt_add_resources(kdenlive_extra_SRCS icons.qrc uiresources.qrc contextcut/workspace.qrc) # ContextCut: workspace assets
 
 ## Icon for Windows and MacOS.
 ## The svg (or svgz) icon must be provided first to be used on MacOS
-set(ICONS_FOLDER ${CMAKE_CURRENT_SOURCE_DIR}/../data/icons)
+# ContextCut: native executable icon from the approved SVG
+set(ICONS_FOLDER ${CMAKE_CURRENT_SOURCE_DIR}/contextcut/icons)
 set(ICON_FILES
-  ${ICONS_FOLDER}/sc-apps-kdenlive.svg
-  ${ICONS_FOLDER}/16-apps-kdenlive.png
-  ${ICONS_FOLDER}/22-apps-kdenlive.png
-  ${ICONS_FOLDER}/32-apps-kdenlive.png
-  ${ICONS_FOLDER}/48-apps-kdenlive.png
-  ${ICONS_FOLDER}/64-apps-kdenlive.png
-  ${ICONS_FOLDER}/128-apps-kdenlive.png
-  ${ICONS_FOLDER}/256-apps-kdenlive.png
-  ${ICONS_FOLDER}/512-apps-kdenlive.png
-  ${ICONS_FOLDER}/1024-apps-kdenlive.png
+  ${ICONS_FOLDER}/logo.svg
+  ${ICONS_FOLDER}/16-apps-contextcut.png
+  ${ICONS_FOLDER}/22-apps-contextcut.png
+  ${ICONS_FOLDER}/32-apps-contextcut.png
+  ${ICONS_FOLDER}/48-apps-contextcut.png
+  ${ICONS_FOLDER}/64-apps-contextcut.png
+  ${ICONS_FOLDER}/128-apps-contextcut.png
+  ${ICONS_FOLDER}/256-apps-contextcut.png
+  ${ICONS_FOLDER}/512-apps-contextcut.png
+  ${ICONS_FOLDER}/1024-apps-contextcut.png
 )
 ecm_add_app_icon(kdenlive ICONS ${ICON_FILES})
 

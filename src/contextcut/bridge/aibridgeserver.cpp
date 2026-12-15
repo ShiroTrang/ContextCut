@@ -281,7 +281,9 @@ void AiBridgeServer::onNewConnection()
 
 void AiBridgeServer::onSocketGone(QWebSocket *socket)
 {
-    m_connections.remove(socket);
+    if (m_connections.take(socket).authenticated) {
+        Q_EMIT clientsChanged();
+    }
     socket->deleteLater();
 }
 
@@ -331,6 +333,7 @@ void AiBridgeServer::handleFrame(QWebSocket *socket, const QByteArray &frame, bo
         }
         connection.authenticated = true;
         connection.authTimer->stop();
+        Q_EMIT clientsChanged();
         qCInfo(CC_BRIDGE) << "AI bridge: client authenticated" << request.params.value(QLatin1String("client")).toString();
         send(socket, request.id, authResult());
         return;

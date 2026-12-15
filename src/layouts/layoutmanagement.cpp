@@ -249,6 +249,9 @@ bool LayoutManagement::slotLoadLayout(LayoutInfo layout, bool onlyIfNoPrevious)
 
 void LayoutManagement::adjustLayoutToDar()
 {
+    if (pCore->window()->property("contextcutEasy").toBool()) { // ContextCut: keep the Easy layout on orientation changes
+        return;
+    }
     if (!m_currentLayoutId.isEmpty()) {
         LayoutInfo lay = m_layoutCollection.getLayout(m_currentLayoutId);
         if (lay.isValid()) {
@@ -261,6 +264,9 @@ void LayoutManagement::adjustLayoutToDar()
 
 bool LayoutManagement::slotLoadLayoutFromData(const QString &layoutData, bool onlyIfNoPrevious)
 {
+    if (pCore->window()->property("contextcutEasy").toBool()) { // ContextCut: a project switch must not replace Easy with a saved Pro layout
+        return false;
+    }
     if (layoutData.isEmpty() || (onlyIfNoPrevious && m_firstLayoutLoaded)) {
         // Layout not found or has no data
         return false;

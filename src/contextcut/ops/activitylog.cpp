@@ -69,6 +69,11 @@ QList<QString> s_order;
 QList<QMetaObject::Connection> s_connections;
 int s_batchEdits = 0;
 bool s_reviewAction = false;
+// The dock can refresh many times between edits. QJsonArray is implicitly shared.
+// Invalidate on scope/stack changes, and check transient action availability on read.
+QJsonArray s_visible;
+bool s_visibleDirty = true;
+bool s_visibleAvailable = false;
 
 QString logPath(const KdenliveDoc *doc)
 {
@@ -131,6 +136,7 @@ void persist(Entry &entry, bool stateChanged = false)
 void setStatus(Entry &entry, const QString &state)
 {
     if (entry.data.value(Status) != state) {
+        s_visibleDirty = true;
         entry.data.insert(Status, state);
         persist(entry, true);
     }
@@ -183,6 +189,7 @@ void syncScope();
 void syncStack()
 {
     syncScope();
+    s_visibleDirty = true;
     if (!s_stack) {
         return;
     }
@@ -225,6 +232,8 @@ void syncScope()
     // The first save gives an untitled document a companion directory. Save As from a
     // named document starts a separate history even though Kdenlive retains its undo stack.
     const bool firstSave = sameStack && s_path.isEmpty() && !path.isEmpty();
+    s_visibleDirty = true;
+    s_visible = {};
     const auto liveEntries = firstSave ? std::exchange(s_entries, {}) : QHash<QString, Entry>();
     const auto liveOrder = firstSave ? std::exchange(s_order, {}) : QList<QString>();
     s_entries.clear();
@@ -313,6 +322,7 @@ QString push(const Fun &undo, const Fun &redo, const QString &label, const QStri
                      {QStringLiteral("created_at"), QDateTime::currentDateTimeUtc().toString(Qt::ISODateWithMs)},
                      {Status, Pending}};
     s_entries.insert(id, Entry{data, false, false});
+    s_visibleDirty = true;
     s_order.append(id);
     pCore->pushUndo(new BatchCommand(undo, redo, label, id));
     auto entry = s_entries.find(id);
@@ -325,13 +335,19 @@ QString push(const Fun &undo, const Fun &redo, const QString &label, const QStri
 QJsonArray entries()
 {
     syncScope();
-    QJsonArray result;
     const bool available = actionsAvailable();
+    if (!s_visibleDirty && available == s_visibleAvailable) {
+        return s_visible;
+    }
+    QJsonArray result;
     const BatchCommand *top = available ? commandAt(s_stack->index() - 1) : nullptr;
     for (qsizetype i = s_order.size(); i > 0 && result.size() < VisibleLimit; --i) {
         result.append(snapshot(s_entries.constFind(s_order.at(i - 1)).value(), top, available));
     }
-    return result;
+    s_visible = result;
+    s_visibleAvailable = available;
+    s_visibleDirty = false;
+    return s_visible;
 }
 
 QJsonObject status(const QString &batchId)

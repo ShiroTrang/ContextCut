@@ -18,8 +18,17 @@ D3DVideoWidget::D3DVideoWidget(int id, QObject *parent)
 
 D3DVideoWidget::~D3DVideoWidget()
 {
-    for (int i = 0; i < 3; i++) {
-        if (m_texture[i]) m_texture[i]->Release();
+    releaseDeviceObjects();
+}
+
+// ContextCut: Qt owns the device and context. Release only the objects we created.
+void D3DVideoWidget::releaseDeviceObjects()
+{
+    for (auto &texture : m_texture) {
+        if (texture) {
+            texture->Release();
+            texture = nullptr;
+        }
     }
     if (m_vs) m_vs->Release();
     if (m_ps) m_ps->Release();
@@ -32,16 +41,25 @@ D3DVideoWidget::~D3DVideoWidget()
 
 void D3DVideoWidget::initialize()
 {
-    m_initialized = true;
     QSGRendererInterface *rif = quickWindow()->rendererInterface();
 
     // We are not prepared for anything other than running with the RHI and its D3D11 backend.
     Q_ASSERT(rif->graphicsApi() == QSGRendererInterface::Direct3D11);
 
-    m_device = reinterpret_cast<ID3D11Device *>(rif->getResource(quickWindow(), QSGRendererInterface::DeviceResource));
-    Q_ASSERT(m_device);
+    auto *device = reinterpret_cast<ID3D11Device *>(rif->getResource(quickWindow(), QSGRendererInterface::DeviceResource));
+    Q_ASSERT(device);
     m_context = reinterpret_cast<ID3D11DeviceContext *>(rif->getResource(quickWindow(), QSGRendererInterface::DeviceContextResource));
     Q_ASSERT(m_context);
+
+    // ContextCut: keep shaders and buffers on the same D3D device across dock changes.
+    if (m_initialized && m_device == device) {
+        return;
+    }
+    if (m_initialized) {
+        releaseDeviceObjects();
+    }
+    m_device = device;
+    m_initialized = true;
 
     if (m_vert.isEmpty()) prepareShader(VertexStage);
     if (m_frag.isEmpty()) prepareShader(FragmentStage);

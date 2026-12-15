@@ -332,12 +332,15 @@ int main(int argc, char *argv[])
     aboutData.addComponent(i18n("FFmpeg"), i18n("A complete, cross-platform solution to record, convert and stream audio and video."), QString(),
                            QStringLiteral("https://ffmpeg.org"));
 
-    aboutData.setDesktopFileName(QStringLiteral("org.kde.kdenlive"));
+    // ContextCut: keep attribution in About and use our own application mark.
+    aboutData.setDesktopFileName(QStringLiteral("contextcut"));
+    const QIcon contextCutIcon(QStringLiteral(":/contextcut/logo.svg"));
+    aboutData.setProgramLogo(contextCutIcon.pixmap(128, 128));
 
     // Set application data
     KAboutData::setApplicationData(aboutData);
 #ifndef Q_OS_MACOS // skip this on macOS to have proper mime-type icon visible
-    app.setWindowIcon(QIcon(QStringLiteral(":/pics/kdenlive.png")));
+    app.setWindowIcon(contextCutIcon);
 #endif
 
     app.setAttribute(Qt::AA_DontCreateNativeWidgetSiblings, true);

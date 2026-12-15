@@ -55,6 +55,9 @@ public:
     int authenticatedClients() const;
     bool busy() const { return m_processing || !m_exclusiveReason.isEmpty(); }
 
+Q_SIGNALS:
+    void clientsChanged();
+
 private:
     explicit AiBridgeServer(QObject *parent);
     bool listen();

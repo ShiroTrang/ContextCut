@@ -1,0 +1,42 @@
+<RCC>
+  <qresource prefix="/contextcut">
+    <file alias="audio-lines.svg">icons/audio-lines.svg</file>
+    <file alias="captions.svg">icons/captions.svg</file>
+    <file alias="captions-1.svg">icons/captions-1.svg</file>
+    <file alias="check.svg">icons/check.svg</file>
+    <file alias="chevron-down.svg">icons/chevron-down.svg</file>
+    <file alias="chevron-right.svg">icons/chevron-right.svg</file>
+    <file alias="circle-check.svg">icons/circle-check.svg</file>
+    <file alias="circle-help.svg">icons/circle-help.svg</file>
+    <file alias="clapperboard.svg">icons/clapperboard.svg</file>
+    <file alias="focus.svg">icons/focus.svg</file>
+    <file alias="folder-input.svg">icons/folder-input.svg</file>
+    <file alias="folder-plus.svg">icons/folder-plus.svg</file>
+    <file alias="history.svg">icons/history.svg</file>
+    <file alias="layers.svg">icons/layers.svg</file>
+    <file alias="layout-grid.svg">icons/layout-grid.svg</file>
+    <file alias="list-checks.svg">icons/list-checks.svg</file>
+    <file alias="logo.svg">icons/logo.svg</file>
+    <file alias="maximize.svg">icons/maximize.svg</file>
+    <file alias="palette.svg">icons/palette.svg</file>
+    <file alias="play.svg">icons/play.svg</file>
+    <file alias="plus.svg">icons/plus.svg</file>
+    <file alias="redo-2.svg">icons/redo-2.svg</file>
+    <file alias="search.svg">icons/search.svg</file>
+    <file alias="settings.svg">icons/settings.svg</file>
+    <file alias="sliders-horizontal.svg">icons/sliders-horizontal.svg</file>
+    <file alias="step-back.svg">icons/step-back.svg</file>
+    <file alias="step-forward.svg">icons/step-forward.svg</file>
+    <file alias="type.svg">icons/type.svg</file>
+    <file alias="undo-2.svg">icons/undo-2.svg</file>
+    <file alias="upload.svg">icons/upload.svg</file>
+    <file alias="volume-2.svg">icons/volume-2.svg</file>
+    <file alias="wand-sparkles.svg">icons/wand-sparkles.svg</file>
+    <file>icons/Lucide-LICENSE.txt</file>
+    <file>fonts/BeVietnamPro-Medium.ttf</file>
+    <file>fonts/BeVietnamPro-SemiBold.ttf</file>
+    <file>fonts/JetBrainsMono.ttf</file>
+    <file>fonts/BeVietnamPro-OFL.txt</file>
+    <file>fonts/JetBrainsMono-OFL.txt</file>
+  </qresource>
+</RCC>

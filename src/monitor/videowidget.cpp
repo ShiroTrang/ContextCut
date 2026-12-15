@@ -168,6 +168,11 @@ void VideoWidget::updateAudioForAnalysis()
 
 void VideoWidget::initialize()
 {
+    // ContextCut: reparenting a monitor can recreate its Qt scene graph. The
+    // frame delivery thread belongs to this widget, not to the graphics device.
+    if (m_frameRenderer) {
+        return;
+    }
     m_frameRenderer = new FrameRenderer();
     connect(m_frameRenderer, &FrameRenderer::frameDisplayed, this, &VideoWidget::onFrameDisplayed, Qt::QueuedConnection);
     connect(m_frameRenderer, &FrameRenderer::frameDisplayed, this, &VideoWidget::frameDisplayed, Qt::QueuedConnection);

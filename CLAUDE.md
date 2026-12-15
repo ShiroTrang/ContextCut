@@ -12,6 +12,12 @@ ContextCut = bản fork mỏng của Kdenlive 26.08.2 (C++/Qt 6, MLT) + dịch v
 4. `patches.md` — mọi chỗ đã sửa vào mã gốc Kdenlive.
 5. `docs/plans/P1.md` (P1 chia P1a/P1b/P1c) và `docs/protocol.md` — hợp đồng cầu nối app ↔ `contextcut-ai`.
 
+## Giao diện và hiệu năng
+
+- Với công việc giao diện, dùng Claude Opus 5.5 qua Claude Code làm worker. Phác thảo đủ màn hình, thành phần và trạng thái trong [Figma ContextCut](https://www.figma.com/design/R11IZp4gU38PedbRxCq3NF/ContextCut---User-Interface?node-id=20-2) và chờ Nhan duyệt trước khi triển khai. Bản Dễ 28, các trạng thái 29 và Pro đã được duyệt cho P5b.
+- Giữ phong cách tối giản, nút viên thuốc, ít viền và gradient. Có thể dùng gradient cho dấu hiệu AI. Dùng SVG hoặc ảnh GPT Image cho icon, tránh ký tự mũi tên và gạch ngang dài. Kiểm chữ tiếng Việt, cửa sổ nhỏ và DPI cao.
+- Dùng chung bộ phát, timeline và lịch sử hoàn tác. Không tạo job, tải model hay nhân đôi bộ đệm video chỉ để đổi giao diện. Đo CPU, RAM khi nghỉ và khi phát, số khung xem trước và VRAM khi thay đường xử lý video. Giữ ngân sách VRAM 6 GB và phương án CPU theo spec.
+
 ## Build và chạy (Windows, PowerShell)
 
 ```powershell
@@ -94,6 +100,6 @@ Mỗi giai đoạn chạy trong **một session mới**: đọc ghi chú bàn gi
 | P2 | Phụ đề chuẩn timing, vision, xuất, `zoom` | **Xong** 22/10/2026 trừ một cổng: P2a phiên âm + phụ đề (`docs/handoff/P2a.md`; **đo timing < 100 ms còn chờ mốc tay của Nhan**), P2b xem hình + `zoom` (`docs/handoff/P2b.md`), P2c `export` (xác nhận trong app, NVENC → x264, ffprobe) + `open_project`, review cả P2 (`docs/handoff/P2c.md`, có tóm tắt P2) |
 | P3 | Dàn ý, `find_moments`, `detect_beats`, `beat_montage` | **Xong 14/12/2026**. Nhan chấm 4,2/5 cho cú cắt mỉa và 5 pha hù theo Can Can trên Content Warning. Lệch phách tối đa 0,92 frame. Xem `docs/handoff/P3e.md` và `docs/measurements/P3-moments.md`. |
 | P4 | Multi-POV, placeholder, sync | **Xong 15/12/2026**. Nhan duyệt v4 viền vàng. Hai bản OBS Nhan và Quân khớp tự động +10.769 frame ở 60 fps bằng tiếng và 6 lần chuyển cảnh chung, sai tối đa 1 frame. Đã kiểm thay khung chờ, hoàn tác và mở lại. Xem `docs/handoff/P4c.md`. |
-| P5 | Giao diện Dễ, dock Hoạt động AI, zip portable, logo | **Đang làm**. P5a có dock Hoạt động AI gồm Lịch sử và Dàn ý, cùng công cụ đọc `get_batch_status`. Chỉ người dựng bấm Giữ trên dự án thật. Xem `docs/handoff/P5a.md` và `docs/plans/P5.md`. Tiếp theo P5b bố cục Dễ/Pro và logo, P5c thiết lập lần đầu, P5d ZIP và kiểm trên máy khác. |
+| P5 | Giao diện Dễ, dock Hoạt động AI, zip portable, logo | **Đang làm**. P5a có Hoạt động AI và `get_batch_status`. Chỉ người dựng bấm Giữ trên dự án thật. P5b có bố cục Dễ/Pro và logo. Xem `docs/handoff/P5b.md` và `docs/plans/P5.md`. Tiếp theo P5c thiết lập lần đầu, P5d ZIP và kiểm trên máy khác. |
 | P6 | Hiệu ứng, thư viện meme/SFX | Chưa |
 | P7 | Series "100 ngày" | Chưa |
