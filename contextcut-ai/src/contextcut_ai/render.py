@@ -26,6 +26,15 @@ MLT_DENY = "libmltjackrack:libmltladspa"
 TIMEOUT_S = 600
 
 
+def melt_environment(executable: str) -> dict[str, str]:
+    """A portable worker can be launched by an MCP client outside the editor."""
+    env = os.environ | {"MLT_REPOSITORY_DENY": MLT_DENY}
+    data = Path(executable).parent.parent / "share" / "mlt"
+    if (data / "profiles" / "dv_pal").is_file():
+        env.update(MLT_DATA=str(data), MLT_PROFILES_PATH=str(data / "profiles"))
+    return env
+
+
 def wrapper_xml(scene: Path, frames: list[int], profile: dict[str, Any]) -> str:
     """XML MLT phát các frame (tăng dần, không trùng) của `scene`, mỗi frame một mục playlist dài 1 frame."""
     w, h = int(profile["width"]), int(profile["height"])
@@ -73,7 +82,7 @@ def run_frames(params: dict[str, Any], report: Callable[..., None]) -> dict[str,
     cmd = [find_tool("melt"), "-quiet", "frames.mlt", "-consumer", "avformat:%04d.jpg", "vcodec=mjpeg", "qscale=2",
            "an=1", "real_time=-1", "progressive=1"]
     report(f"melt dựng {len(frames)} khung hình", progress=0.1)
-    run = subprocess.run(cmd, cwd=work, env=os.environ | {"MLT_REPOSITORY_DENY": MLT_DENY}, capture_output=True,
+    run = subprocess.run(cmd, cwd=work, env=melt_environment(cmd[0]), capture_output=True,
                          timeout=TIMEOUT_S, creationflags=NO_WINDOW)
     made = sorted(work.glob("[0-9][0-9][0-9][0-9].jpg"))
     if run.returncode != 0 or len(made) != len(frames):

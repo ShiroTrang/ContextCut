@@ -20,6 +20,19 @@ from contextcut_ai import paths, render  # noqa: E402
 PROFILE_25 = {"fps": {"num": 25, "den": 1}, "width": 1280, "height": 720}
 
 
+def test_packaged_melt_uses_own_profiles(tmp_path, monkeypatch):
+    root = tmp_path / "Bản giải nén"
+    data = root / "share" / "mlt"
+    (data / "profiles").mkdir(parents=True)
+    (data / "profiles/dv_pal").touch()
+    monkeypatch.setenv("MLT_DATA", "stale")
+    env = render.melt_environment(str(root / "bin/melt.exe"))
+    assert env["MLT_DATA"] == str(data)
+    assert env["MLT_PROFILES_PATH"] == str(data / "profiles")
+    assert env["MLT_REPOSITORY_DENY"] == render.MLT_DENY
+    assert os.environ["MLT_DATA"] == "stale"
+
+
 def melt_scene(video: Path, out: Path) -> Path:
     """Scene MLT 720p 25 fps chỉ có video mã số frame (giống XML app trả về: melt đọc được trực tiếp)."""
     env = os.environ | {"MLT_REPOSITORY_DENY": render.MLT_DENY}

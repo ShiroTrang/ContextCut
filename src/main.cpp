@@ -254,6 +254,16 @@ int main(int argc, char *argv[])
 
     Application app(argc, argv);
 
+#ifdef Q_OS_WIN
+    // ContextCut: MLT can read its default profile before MltConnection is constructed.
+    const QString bundledData = QDir::cleanPath(app.applicationDirPath() + QStringLiteral("/../share/mlt"));
+    if (QFileInfo::exists(bundledData + QStringLiteral("/profiles/dv_pal"))) {
+        _wputenv_s(L"MLT_DATA", bundledData.toStdWString().c_str());
+        const QString bundledProfiles = bundledData + QStringLiteral("/profiles");
+        _wputenv_s(L"MLT_PROFILES_PATH", bundledProfiles.toStdWString().c_str());
+    }
+#endif
+
     // Default to org.kde.desktop style unless the user forces another style
     if (qEnvironmentVariableIsEmpty("QT_QUICK_CONTROLS_STYLE")) {
         QQuickStyle::setStyle(QStringLiteral("org.kde.desktop"));

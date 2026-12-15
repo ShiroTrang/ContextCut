@@ -68,7 +68,7 @@ if [[ $skip_deps == 0 ]]; then
         kconfigwidgets kcoreaddons kcrash kddockwidgets kfilemetadata kguiaddons ki18n kiconthemes
         kio kitemviews knewstuff knotifications knotifyconfig ktextwidgets kwidgetsaddons kxmlgui
         mlt opentimelineio purpose shared-mime-info qqc2-desktop-style qt6-base qt6-declarative
-        qt6-multimedia qt6-networkauth qt6-svg solid
+        qt6-multimedia qt6-networkauth qt6-svg qt6-imageformats solid
         # build tools: PKGBUILD makedepends + ccache, python for KI18n translation steps
         gcc extra-cmake-modules icoutils qt6-tools cmake ninja ccache python
         # MLT optional deps Kdenlive needs on Windows (spike 2026-10-21)

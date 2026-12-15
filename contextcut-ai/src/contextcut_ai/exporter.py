@@ -33,7 +33,7 @@ from .bridge_client import BridgeClient
 from .errors import BridgeError, RpcError
 from .media import NO_WINDOW
 from .paths import data_dir, find_tool
-from .render import MLT_DENY
+from .render import melt_environment
 
 WAITING_STAGE = "chờ người dùng bấm Xuất trong ContextCut"
 CONFIRM_POLL_S = 0.5
@@ -222,8 +222,9 @@ def is_broken(path: Path) -> str | None:
 
 def run_melt(xml: Path, total: int, report: Callable[..., None], label: str) -> tuple[int, list[str]]:
     """Chạy melt trên `xml` (cwd = thư mục của nó, đối số ASCII), báo tiến độ; `Cancelled` từ `report` giết melt."""
-    proc = subprocess.Popen([find_tool("melt"), "-progress", xml.name], cwd=xml.parent,
-                            env=os.environ | {"MLT_REPOSITORY_DENY": MLT_DENY}, stdin=subprocess.DEVNULL,
+    melt = find_tool("melt")
+    proc = subprocess.Popen([melt, "-progress", xml.name], cwd=xml.parent,
+                            env=melt_environment(melt), stdin=subprocess.DEVNULL,
                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, creationflags=NO_WINDOW)
     state = {"frame": 0, "changed": time.monotonic()}
     tail: deque[str] = deque(maxlen=40)

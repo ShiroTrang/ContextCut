@@ -21,6 +21,7 @@ Gốc upstream: tag `v26.08.2` (`ef54398259f2af1d29095a798cab48ca4c52f141`).
 | `src/project/projectmanager.cpp` | Ưu tiên profile MLT `atsc_1080p_60` nếu có khi cần mặc định lần đầu. | Giữ lựa chọn có sẵn và phương án theo múi giờ nếu thiếu preset. | P5b |
 | `src/monitor/videowidget.cpp`, `src/monitor/d3dvideowidget.cpp`, `src/monitor/d3dvideowidget.h` | Tái sử dụng luồng nhận frame và bộ đệm, shader D3D11 khi Qt dựng lại màn hình xem. Giải phóng tài nguyên do app tạo nếu thay thiết bị D3D. | Trước khi vá, mỗi vòng Dễ / Pro / Dễ để lại ba luồng FrameRenderer. | P5b |
 | `src/main.cpp` | Thêm `--setup`, chỉ khởi động wizard tự động cho bản portable chưa thiết lập ở lần mở tương tác. | Chạy trước Core, bỏ qua lúc render, kiểm phiên bản hoặc mở dự án trực tiếp. | P5c |
+| `src/main.cpp` | Trỏ MLT_DATA và MLT_PROFILES_PATH vào dữ liệu cạnh bản Windows nếu có profile dv_pal. | MLT có thể đọc profile trước khi khởi tạo MltConnection. | P5d |
 | `.gitignore` | Thêm `/stage/` | Thư mục cài thử của `packaging/build.sh` | P0 |
 | `.gitattributes` (mới) | `*.sh text eol=lf` | Máy Windows có `core.autocrlf=true`; bash không chạy được script CRLF | P0 |
 | `CMakeLists.txt` | `DATA_INSTALL_PREFIX` `/kdenlive` → `/contextcut` | Qt trên Windows tìm dữ liệu app ở `<exe>/data/<applicationName>`; tên app giờ là `contextcut` | P0 |
