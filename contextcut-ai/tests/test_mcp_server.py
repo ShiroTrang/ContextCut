@@ -9,7 +9,7 @@ from fractions import Fraction
 from pathlib import Path
 
 import pytest
-from fake_bridge import EDITOR_STATE, RECORDINGS, rpc_error
+from fake_bridge import BATCH_STATUS, EDITOR_STATE, RECORDINGS, rpc_error
 from mcp import Client
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
@@ -37,7 +37,8 @@ def text_of(result) -> str:
 
 READ_TOOLS = {"get_editor_state", "get_timeline", "list_recordings", "list_sources", "get_guide", "list_operations",
               "validate_operations", "get_job", "get_transcript", "get_source_frames", "get_contact_sheet",
-              "render_frames", "get_viewer_frame", "get_outline", "find_moments", "list_assets", "list_povs"}
+              "render_frames", "get_viewer_frame", "get_outline", "find_moments", "list_assets", "list_povs",
+              "get_batch_status"}
 EDIT_TOOLS = {"apply_operations", "undo_batch", "add_markers", "import_media", "set_track_map", "cancel_job", "transcribe",
               "add_subtitles", "export", "open_project", "save_outline", "analyze_moments", "detect_beats", "beat_montage",
               "register_pov", "sync_pov"}
@@ -56,6 +57,8 @@ async def test_lists_tools(mcp):
     assert tools["import_media"].annotations.destructive_hint is False
     assert set(tools["get_timeline"].input_schema["properties"]) == {"start_f", "end_f", "tracks", "limit", "cursor"}
     assert set(tools["list_recordings"].input_schema["properties"]) == {"limit", "cursor"}
+    assert set(tools["get_batch_status"].input_schema["properties"]) == {"batch_id"}
+    assert tools["get_batch_status"].input_schema["required"] == ["batch_id"]
     assert set(tools["apply_operations"].input_schema["properties"]) == {"ops", "base_revision", "label", "reason"}
     assert set(tools["apply_operations"].input_schema["required"]) == {"ops", "base_revision", "label"}
     for op in ["cut_range", "split", "trim", "move", "insert_clip", "add_music", "title_card", "caption"]:
@@ -222,6 +225,33 @@ async def test_get_editor_state_passthrough(mcp, bridge):
     assert json.loads(text_of(result)) == EDITOR_STATE
     assert result.structured_content is None
     assert bridge.calls == [("get_editor_state", None)]
+
+
+async def test_get_batch_status_passthrough(mcp, bridge):
+    params = {"batch_id": BATCH_STATUS["batch_id"]}
+    bridge.drop_once.add("get_batch_status")
+    result = await mcp.call_tool("get_batch_status", params)
+    assert not result.is_error
+    assert json.loads(text_of(result)) == BATCH_STATUS
+    assert result.structured_content is None
+    assert bridge.calls == [("get_batch_status", params), ("get_batch_status", params)]
+
+
+@pytest.mark.parametrize("params", [{}, {"batch_id": ""}, {"batch_id": 123}])
+async def test_get_batch_status_rejects_invalid_params_before_bridge(mcp, bridge, params):
+    result = await mcp.call_tool("get_batch_status", params)
+    assert result.is_error
+    assert bridge.calls == []
+
+
+async def test_get_batch_status_unknown_batch(mcp, bridge):
+    params = {"batch_id": "khong-co"}
+    bridge.responses["get_batch_status"] = rpc_error(-32008, "not_found", "unknown batch_id in the current project",
+                                                     id=params["batch_id"])
+    result = await mcp.call_tool("get_batch_status", params)
+    assert result.is_error
+    assert "Không tìm thấy đợt sửa 'khong-co'" in text_of(result)
+    assert bridge.calls == [("get_batch_status", params)]
 
 
 async def test_get_timeline_sends_only_given_params(mcp, bridge):

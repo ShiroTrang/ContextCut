@@ -9,7 +9,9 @@ from __future__ import annotations
 
 import copy
 import xml.etree.ElementTree as ET
+from datetime import datetime
 from typing import Any
+from uuid import UUID, uuid4
 
 import pytest
 
@@ -73,8 +75,11 @@ async def revision(c: BridgeClient) -> int:
     return (await c.call("get_editor_state"))["revision"]
 
 
-async def apply(c: BridgeClient, ops: list[dict], label: str = "AI: test") -> dict[str, Any]:
-    batch = await c.call("apply_operations", {"base_revision": await revision(c), "label": label, "ops": ops})
+async def apply(c: BridgeClient, ops: list[dict], label: str = "AI: test", *, reason: str = "") -> dict[str, Any]:
+    params = {"base_revision": await revision(c), "label": label, "ops": ops}
+    if reason:
+        params["reason"] = reason
+    batch = await c.call("apply_operations", params)
     c.batches.append(batch["batch_id"])
     return batch
 
@@ -454,6 +459,56 @@ async def test_undo_batch_only_top(app, clean):
     await expect_error(undo(app, second), "conflict")
     await undo(app, first)
     await expect_error(app.call("undo_batch", {"batch_id": "khong-co"}), "not_found")
+
+
+async def test_get_batch_status_tracks_undo_stack(app, clean):
+    tl = await timeline(app)
+    at = free_from(tl)
+    op = {"type": "title_card", "text": "1", "start_f": at, "end_f": at + 10, "track": "V2",
+          "reason": "Đánh dấu chỗ đổi cảnh"}
+    first = await apply(app, [op], "AI: thử Hoạt động AI", reason="Kiểm trạng thái đợt")
+    first_params = {"batch_id": first["batch_id"]}
+    current_rev = await revision(app)
+    pending = await app.call("get_batch_status", first_params)
+    assert pending["batch_id"] == first["batch_id"]
+    assert pending["label"] == first["label"]
+    assert pending["reason"] == "Kiểm trạng thái đợt"
+    assert [{key: item[key] for key in ("type", "reason")} for item in pending["ops"]] == [
+        {"type": "title_card", "reason": op["reason"]},
+    ]
+    assert pending["start_f"] == at
+    assert UUID(pending["sequence"]) == UUID(tl["sequence"]["uuid"])
+    assert datetime.fromisoformat(pending["created_at"]).utcoffset() is not None
+    assert pending["status"] == "pending"
+    assert pending["historical"] is False
+    assert pending["can_undo"] is True and pending["can_keep"] is True
+    assert await revision(app) == current_rev
+
+    second_op = op | {"text": "2", "start_f": at + 20, "end_f": at + 30}
+    second = await apply(app, [second_op])
+    covered = await app.call("get_batch_status", first_params)
+    assert covered["status"] == "pending" and covered["can_undo"] is False
+    await expect_error(undo(app, first), "conflict")
+    await undo(app, second)
+    second_params = {"batch_id": second["batch_id"]}
+    undone = await app.call("get_batch_status", second_params)
+    assert undone["status"] == "undone"
+    assert undone["can_undo"] is False and undone["can_keep"] is False
+    assert (await app.call("get_batch_status", first_params))["can_undo"] is True
+
+    replacement = await apply(app, [second_op | {"text": "3"}])
+    discarded = await app.call("get_batch_status", second_params)
+    assert discarded["status"] == "discarded"
+    assert discarded["can_undo"] is False and discarded["can_keep"] is False
+    await undo(app, replacement)
+    await undo(app, first)
+
+
+async def test_get_batch_status_validates_batch_id(app):
+    for params in ({}, {"batch_id": ""}, {"batch_id": 123}):
+        error = await expect_error(app.call("get_batch_status", params), "invalid_params")
+        assert error.data["field"] == "batch_id"
+    await expect_error(app.call("get_batch_status", {"batch_id": str(uuid4())}), "not_found")
 
 
 @pytest.mark.parametrize("path", ["stereo.flac", "C:/Windows/notepad.exe", "C:/khong-co/nhac.mp3", ""])

@@ -5,7 +5,7 @@
 
 #include "aibridgeserver.h"
 #include "contextcut/app/confirmations.h"
-#include "contextcut/app/outlinedock.h"
+#include "contextcut/app/activitydock.h"
 #include "contextcut/app/projectopener.h"
 #include "contextcut/model/editorreader.h"
 #include "contextcut/model/scenereader.h"
@@ -84,8 +84,9 @@ AiBridgeServer *AiBridgeServer::start(QObject *parent)
     }
     if (auto *window = qobject_cast<MainWindow *>(parent)) {
         // MainWindow đã tạo vùng dock trong hàm dựng. Đăng ký trước init() để menu View và khôi phục bố cục nhận dock.
-        window->addDock(i18n("Dàn ý AI"), QStringLiteral("contextcut_outline"), new OutlineDock(window), KDDockWidgets::Location_OnRight, nullptr,
-                        QSize(900, 380));
+        // Preserve existing saved layouts when moving the outline into the activity panel.
+        window->addDock(i18n("Hoạt động AI"), QStringLiteral("contextcut_outline"), new ActivityDock(window), KDDockWidgets::Location_OnRight, nullptr,
+                        QSize(410, 480));
     }
     auto *server = new AiBridgeServer(parent);
     if (!server->listen()) {
@@ -104,6 +105,17 @@ AiBridgeServer *AiBridgeServer::start(QObject *parent)
 AiBridgeServer *AiBridgeServer::instance()
 {
     return s_instance;
+}
+
+int AiBridgeServer::authenticatedClients() const
+{
+    int count = 0;
+    for (auto it = m_connections.cbegin(); it != m_connections.cend(); ++it) {
+        if (it.value().authenticated) {
+            ++count;
+        }
+    }
+    return count;
 }
 
 AiBridgeServer::AiBridgeServer(QObject *parent)

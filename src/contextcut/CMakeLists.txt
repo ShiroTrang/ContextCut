@@ -5,6 +5,7 @@
 # Qt WebSockets is found and linked in src/CMakeLists.txt (block marked "ContextCut:").
 set(kdenlive_SRCS
   ${kdenlive_SRCS}
+  contextcut/app/activitydock.cpp
   contextcut/app/confirmations.cpp
   contextcut/app/outlinedock.cpp
   contextcut/app/projectopener.cpp
@@ -13,6 +14,7 @@ set(kdenlive_SRCS
   contextcut/bridge/revisiontracker.cpp
   contextcut/model/editorreader.cpp
   contextcut/model/scenereader.cpp
+  contextcut/ops/activitylog.cpp
   contextcut/ops/batchapplier.cpp
   contextcut/ops/opregistry.cpp
   contextcut/ops/opvalidator.cpp

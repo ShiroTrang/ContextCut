@@ -7,11 +7,11 @@ description: Dựng video gaming trong ContextCut (fork Kdenlive) qua MCP server
 
 # ContextCut editor
 
-Dùng MCP `contextcut` để dựng video gaming trên timeline đang mở của Nhan. Trả lời bằng tiếng Việt.
+Dùng MCP `contextcut` dựng video game trên timeline của Nhan. Trả lời bằng tiếng Việt.
 
 - Gọi `get_editor_state` trước. Dùng **frame nguyên** theo fps project và khoảng nửa mở `[start_f, end_f)`.
 - Đọc `revision` → `validate_operations` → `apply_operations(ops, base_revision, label "AI: …")`. Ctrl+Z hoàn tác cả đợt. Gặp `conflict` thì đọc lại rồi gửi lại. Tra op bằng `list_operations`, id nguồn bằng `list_sources`.
-- `transcribe` + `analyze_moments` → `get_job` → `find_moments`. Xem hình, đọc `get_outline` rồi đề xuất bằng `save_outline`. Nhan duyệt trong dock Dàn ý AI. Chỉ dựng đoạn `approved`, mỗi đoạn một đợt, xong mới lưu `built`.
+- `transcribe` + `analyze_moments` → `get_job` → `find_moments`. Xem hình, đọc `get_outline` rồi đề xuất bằng `save_outline`. Nhan duyệt trong tab Dàn ý của dock Hoạt động AI. Chỉ dựng đoạn `approved`, mỗi đoạn một đợt, xong mới lưu `built`.
 - Montage hài ưu tiên tiếng hét thật của nhóm, có thể ngắt đúng phách đổi cảnh. Xem `patterns/beat-montage`.
 - Đọc `get_transcript` theo khoảng. Dùng `add_subtitles` cho phụ đề hoặc op `caption` có `speaker` cho câu đắt.
 - `get_source_frames` (≤ 12 ảnh/lần) xem bản ghi. `render_frames` tự kiểm sau khi dựng.
@@ -19,7 +19,7 @@ Dùng MCP `contextcut` để dựng video gaming trên timeline đang mở của
 - Xuất chỉ khi người dùng bảo: `export` → họ bấm "Xuất" trong app (không bấm thay) → `get_job` → báo `checks`. Mở project khác: `open_project`.
 - Trước khi đề xuất, đọc `get_guide("workflow")`, `get_guide("editing-rules")` và `get_guide("styles/gaming")`. Mục lục ở `get_guide()`.
 - Không bịa lời thoại hay sự kiện chưa nghe, chưa xem; chỗ suy đoán thì nói rõ.
-- Lỗi "Mở ContextCut trước (…)": nhờ người dùng mở app/project rồi gọi lại; đừng gọi lặp.
+- Lỗi "Mở ContextCut trước (…)" thì nhờ Nhan mở app/project rồi thử lại một lần.
 
 ## Quy trình dựng
 
@@ -31,7 +31,7 @@ Người dùng quay buổi chơi bằng OBS, kéo vào ContextCut, rồi nhờ a
 2. Gọi `transcribe(recording)` và `analyze_moments(recording, game=…)` (xem `games`). Theo dõi từng `job_id` bằng `get_job(job_id, wait_s=50)` đến khi xong. Báo dung lượng model và hỏi Nhan trước khi gọi lại với `allow_download=true`.
 3. Gọi `find_moments` với `kinds`, `min_score` và khoảng frame cần đọc. `said` là lời quanh khoảnh khắc. Đọc `get_transcript(on="source", words=true)` theo khoảng khi cần mốc từng từ. Trước khi đưa cảnh chết, quái xuất hiện hay ai đó ngã vào dàn ý hoặc montage, dùng `get_source_frames(recording, frames)` quanh mốc để xác nhận, tối đa 12 ảnh/lần. Nếu giữ ứng viên chưa xác nhận trong dàn ý, ghi "chưa xem hình" trong `reason`. Đoạn `beat_montage` thì không được bỏ qua bước này: mỗi khoảng là một khoảnh khắc đã xem hình (≤ 6 giây quanh mốc), `note` ghi thấy gì trên màn; không có khoảnh khắc nào thấy rõ thì đừng đề xuất montage.
    `save_outline` từ chối khoảng mới của đoạn `beat_montage` nếu chưa xem ít nhất một frame trong khoảng bằng `get_source_frames` trong phiên này.
-4. Gọi `get_outline` rồi `save_outline(outline, base_rev)` với `rev` vừa đọc (`null` khi tạo mới). Mỗi đoạn mới có `status="proposed"`, vai trò, kiểu dựng, POV, lý do và khoảng frame nguồn. Với `irony_cut`, đọc `patterns/irony-cut` và ghi hai khoảng riêng cho câu dẫn và cảnh phản bác ở mốc muộn hơn. Với `beat_montage`, đọc `games` để nhận diện nhân vật và `patterns/beat-montage` để chọn khung. Báo Nhan duyệt trong dock **Dàn ý AI**.
+4. Gọi `get_outline` rồi `save_outline(outline, base_rev)` với `rev` vừa đọc (`null` khi tạo mới). Mỗi đoạn mới có `status="proposed"`, vai trò, kiểu dựng, POV, lý do và khoảng frame nguồn. Với `irony_cut`, đọc `patterns/irony-cut` và ghi hai khoảng riêng cho câu dẫn và cảnh phản bác ở mốc muộn hơn. Với `beat_montage`, đọc `games` để nhận diện nhân vật và `patterns/beat-montage` để chọn khung. Báo Nhan duyệt trong tab **Dàn ý** của dock **Hoạt động AI**.
 5. Đọc lại dàn ý, chỉ dựng đoạn `approved`. Mỗi đoạn dùng một đợt `apply_operations` nhãn `AI: đoạn N — …`. Đoạn montage áp dụng qua `beat_montage` với cùng kiểu nhãn. Khi dựng tiếng hét riêng theo `patterns/beat-montage`, thêm một đợt tiếng có nhãn riêng, báo cả hai bước undo và nghe lại trước khi đánh dấu `built`.
 6. Dùng `render_frames` ở điểm cắt, zoom và chỗ đặt chữ để tự kiểm. Đoạn dựng xong thì gọi `save_outline(patch=[{id, status: "built", built: {label, batch_id}}], base_rev=rev)`. Đừng gửi lại cả dàn ý để sửa một đoạn. Gặp `conflict` thì đọc lại dàn ý rồi gửi patch với `rev` mới.
 
@@ -68,7 +68,7 @@ Người dùng quay buổi chơi bằng OBS, kéo vào ContextCut, rồi nhờ a
 
 ### Mở project khác
 
-`open_project(path)` mở file `.kdenlive` người dùng chỉ. Project đang mở có thay đổi chưa lưu thì app hỏi người dùng Save / Don't Save / Cancel: báo họ trả lời trong app, đừng chọn thay. Kết quả `pending` (kèm `dialog` app đang hỏi): gọi lại `open_project` cùng path để chờ tiếp; `cancelled`: project cũ còn nguyên. Sau khi mở, mọi id clip, track, `batch_id` cũ hết giá trị: đọc lại `get_editor_state`.
+`open_project(path)` mở file `.kdenlive` người dùng chỉ. Project đang mở có thay đổi chưa lưu thì app hỏi người dùng Save / Don't Save / Cancel: báo họ trả lời trong app, đừng chọn thay. Kết quả `pending` (kèm `dialog` app đang hỏi): gọi lại `open_project` cùng path để chờ tiếp; `cancelled`: project cũ còn nguyên. Sau khi mở, đọc lại `get_editor_state` để lấy id clip và track hiện tại. Dùng `get_batch_status` nếu cần tra lại đợt lịch sử của cùng project.
 
 ### Một lần sửa
 
@@ -105,7 +105,7 @@ Nhan đã duyệt trước SFX và meme SFX từ [Myinstants Sound Effects](http
 
 ### Chế độ Duyệt và Tự động
 
-- **Duyệt** (mặc định): mỗi đợt sửa chờ người dùng giữ hoặc hoàn tác. Trước P5 chưa có dock Hoạt động AI: người dùng xem Undo History của Kdenlive và Ctrl+Z; agent tự hoàn tác đợt vừa làm bằng `undo_batch` khi người dùng bảo.
+- **Duyệt** (mặc định): người dùng xem nhãn và lý do trong dock **Hoạt động AI**, có thể bấm **Giữ** để đánh dấu đã xem hoặc **Hoàn tác** khi đợt còn ở trên cùng. Nếu người dùng hỏi đã giữ hay hoàn tác, đọc `get_batch_status(batch_id)`. Chỉ người dùng bấm **Giữ** trong app.
 - **Tự động**: chỉ khi người dùng bảo. Vẫn dừng hỏi khi cắt bỏ vượt ngưỡng hoặc trước khi xuất.
 
 ## Quy tắc biên tập
@@ -215,7 +215,7 @@ Mặc định chỉ dùng POV của Nhan. Chỉ thêm góc quay khi Nhan yêu c�
 
 ### Revision
 
-- Mọi kết quả đọc có `revision`. Khác lần trước nghĩa là timeline có thể đã đổi (người dùng sửa, undo, redo, đổi sequence hay project). Chỉ so bằng; giá trị không có thứ tự.
+- Kết quả đọc timeline có `revision`. Khác lần trước nghĩa là timeline có thể đã đổi (người dùng sửa, undo, redo, đổi sequence hay project). Chỉ dùng phép so sánh bằng vì giá trị không có thứ tự.
 - Chọn clip, dời playhead, zoom timeline không đổi `revision`.
 - Lệnh sửa gửi `base_revision` = `revision` vừa đọc. Người dùng sửa chen ngang thì lệnh bị từ chối (`conflict`), timeline không đổi gì: đọc lại rồi đề xuất lại.
 - `get_editor_state` có `undo`: `next_undo` là nhãn bước Ctrl+Z sẽ hoàn tác (đợt của agent mang nhãn `AI: …`).
@@ -248,6 +248,11 @@ Mặc định chỉ dùng POV của Nhan. Chỉ thêm góc quay khi Nhan yêu c�
 - Chèn và dời chỉ vào chỗ trống: cần chỗ thì `cut_range`/`move` trước, trong cùng đợt.
 - `add_markers(markers, base_revision)` thêm marker (`f`, `comment`, `category`) để chỉ chỗ cho người dùng xem: một bước undo riêng.
 
+### Hoạt động AI
+
+- Dock **Hoạt động AI** hiện nhãn, lý do và các op của mỗi đợt. Người dùng chọn đợt để xem chi tiết và nhảy tới mốc timeline nếu có. Tab **Dàn ý** trong cùng dock là nơi duyệt từng đoạn của dàn ý.
+- `get_batch_status(batch_id)` đọc trạng thái `pending` (chờ xem), `kept` (đã bấm **Giữ**), `undone` (đã hoàn tác) hoặc `discarded` (đã bị bỏ khỏi nhánh làm lại). Để biết `undo_batch` có thể chạy ngay, xem `can_undo`.
+- Chỉ người dùng bấm **Giữ** trong app để đánh dấu đã xem. Đợt đã giữ vẫn hoàn tác được nếu còn là bước undo trên cùng. Đợt nạp lại khi mở project có `historical: true` và chỉ để xem.
 
 ### Lời thoại (transcript)
 
@@ -348,7 +353,8 @@ Client không hiện ảnh thì mở file theo đường dẫn trong phần ch�
 | `list_sources` | Mọi clip trong bin (nhạc, ảnh, title, bản ghi): id làm `source` | **bây giờ** |
 | `list_operations`, `validate_operations` | Danh mục op + schema; kiểm một đợt không đổi gì | **bây giờ** |
 | `apply_operations` | Sửa timeline, mỗi đợt một bước undo nhãn `AI: …`. Có `cut_range`, `split`, `trim`, `move`, `insert_clip`, `add_music`, `title_card`, `caption`, `add_subtitles`, `clear_subtitles`, `zoom`, `pov_placeholder`, `pov_switch` | **bây giờ** |
-| `add_markers`, `undo_batch` | Thêm marker; hoàn tác đợt vừa áp dụng | **bây giờ** |
+| `add_markers`, `undo_batch` | Thêm marker hoặc hoàn tác đợt còn ở bước undo trên cùng | **bây giờ** |
+| `get_batch_status` | Đọc chi tiết và trạng thái duyệt của đợt trong dock Hoạt động AI | **bây giờ** |
 | `import_media` | Nhập file media (nhạc, SFX, video, ảnh) vào bin | **bây giờ** |
 | `set_track_map` | Sửa sơ đồ track audio của bản ghi (stream nào là Mic, Discord, game) | **bây giờ** |
 | `get_job`, `cancel_job` | Theo dõi / huỷ job nền (phiên âm, dựng khung hình, xuất) | **bây giờ** |
@@ -362,7 +368,7 @@ Client không hiện ảnh thì mở file theo đường dẫn trong phần ch�
 | `get_viewer_frame` | Khung người dùng đang xem trong monitor | **bây giờ** |
 | `export` | Xuất MP4 (YouTube 1080p60 hoặc theo project) sau khi người dùng bấm Xuất trong app; kiểm ffprobe | **bây giờ** |
 | `open_project` | Mở project `.kdenlive` khác (app hỏi lưu project đang sửa) | **bây giờ** |
-| `get_outline`, `save_outline` | Dàn ý chung với dock "Dàn ý AI": Nhan duyệt từng đoạn; gửi lại `rev` vừa đọc | **bây giờ** |
+| `get_outline`, `save_outline` | Đọc hoặc lưu dàn ý dùng chung với tab Dàn ý của dock Hoạt động AI. Nhan duyệt từng đoạn. Gửi lại `rev` vừa đọc | **bây giờ** |
 | `list_assets` | Thư viện nhạc/SFX/meme của máy (id, giấy phép, tag) | **bây giờ** |
 | `detect_beats` | Dò phách (job nền, cache theo file nhạc) | **bây giờ** |
 | `beat_montage` | Xếp khoảnh khắc lên phách, cắt đúng phách ±1 frame; `preview` trước, áp dụng một bước undo | **bây giờ** |

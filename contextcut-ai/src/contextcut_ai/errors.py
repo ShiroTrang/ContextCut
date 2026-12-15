@@ -48,12 +48,14 @@ def agent_message(e: Exception) -> str:
                     "Đọc lại từ trang đầu, không truyền cursor.")
         case "invalid_params":
             return f"Tham số sai ({e.data.get('field')}): {e.message}"
+        case "not_found" if "batch_id" in e.message:
+            return f"Không tìm thấy đợt sửa {e.data.get('id')!r} ({e.message})."
         case "not_found":
             return (f"Không có {e.data.get('id')!r} ({e.message}). "
                     "Gọi get_editor_state/get_timeline để xem id hiện tại của track và clip.")
         case "conflict" if "undo step" in e.message:
             return (f"Đợt đó không còn là bước undo trên cùng nên không hoàn tác tự động ({e.message}). "
-                    "Nếu vẫn cần, nhờ người dùng Ctrl+Z trong app (Undo History).")
+                    "Xem đợt trong dock Hoạt động AI và kiểm tra bước Ctrl+Z tiếp theo trong app.")
         case "conflict":
             return (f"Timeline đã đổi từ lúc đọc: người dùng vừa sửa tay, undo, hoặc đợt khác đã áp dụng "
                     f"(revision hiện tại {e.data.get('current_revision')}). Không có gì bị đổi. "

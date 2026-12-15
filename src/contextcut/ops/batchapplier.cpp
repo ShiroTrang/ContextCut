@@ -4,6 +4,7 @@
 */
 
 #include "batchapplier.h"
+#include "activitylog.h"
 #include "bin/clipcreator.hpp"
 #include "bin/model/markerlistmodel.hpp"
 #include "bin/projectclip.h"
@@ -26,11 +27,10 @@
 #include <QFileInfo>
 #include <QPointer>
 #include <QTimer>
-#include <QHash>
 #include <QLoggingCategory>
 #include <QRegularExpression>
 #include <QSet>
-#include <QUuid>
+#include <algorithm>
 #include <climits>
 
 Q_LOGGING_CATEGORY(CC_OPS, "contextcut.ops", QtInfoMsg)
@@ -52,25 +52,6 @@ const QStringList MediaSuffixes{QStringLiteral("mkv"),  QStringLiteral("mp4"), Q
                                 QStringLiteral("wav"),  QStringLiteral("mp3"), QStringLiteral("flac"), QStringLiteral("ogg"),  QStringLiteral("oga"),
                                 QStringLiteral("m4a"),  QStringLiteral("aac"), QStringLiteral("opus"), QStringLiteral("wma"),  QStringLiteral("png"),
                                 QStringLiteral("jpg"),  QStringLiteral("jpeg"), QStringLiteral("webp"), QStringLiteral("bmp"), QStringLiteral("gif")};
-
-/** The undo step of a batch carries its id, so undo_batch recognises it on top of the stack without keeping a pointer
-    that dangles once Kdenlive deletes the command (project closed, undo limit reached) and may be reused by a new one. */
-class BatchCommand : public FunctionalUndoCommand
-{
-public:
-    BatchCommand(const Fun &undo, const Fun &redo, const QString &label, const QString &batchId)
-        : FunctionalUndoCommand(undo, redo, label)
-        , m_batchId(batchId)
-    {
-    }
-    const QString &batchId() const { return m_batchId; }
-
-private:
-    QString m_batchId;
-};
-
-/** Labels of the batches pushed in this run, for undo_batch's messages. */
-QHash<QString, QString> s_batches;
 
 JsonRpc::RpcError conflict(qint64 currentRevision, const QString &message)
 {
@@ -152,13 +133,92 @@ QString shortLabel(const QString &label)
     return label.mid(4); // without "AI: "
 }
 
-/** Pushes the batch as one undo step and remembers it for undo_batch. */
-QString pushBatch(const Fun &undo, const Fun &redo, const QString &label)
+bool validReason(const QJsonValue &reason)
 {
-    const QString id = QUuid::createUuid().toString(QUuid::WithoutBraces);
-    pCore->pushUndo(new BatchCommand(undo, redo, label, id));
-    s_batches.insert(id, label);
-    return id;
+    return reason.isUndefined() || reason.isNull() || (reason.isString() && reason.toString().size() <= ReasonMax);
+}
+
+bool readReason(const QJsonObject &params, QString &reason, JsonRpc::RpcError &error)
+{
+    const QJsonValue value = params.value(QLatin1String("reason"));
+    if (!validReason(value)) {
+        error = JsonRpc::invalidParams(QStringLiteral("reason"), QStringLiteral("reason must be a string of at most %1 characters").arg(ReasonMax));
+        return false;
+    }
+    reason = value.toString();
+    return true;
+}
+
+void includeFrame(int &earliest, int frame)
+{
+    if (frame >= 0 && (earliest < 0 || frame < earliest)) {
+        earliest = frame;
+    }
+}
+
+int firstTouchedFrame(const std::shared_ptr<TimelineItemModel> &timeline, const Op &op)
+{
+    if (op.type == QLatin1String("trim")) {
+        const int id = op.frame(QStringLiteral("clip_id"));
+        const int start = timeline->getClipPosition(id);
+        const int end = start + timeline->getClipPlaytime(id);
+        int earliest = -1;
+        if (op.has(QStringLiteral("start_f"))) {
+            includeFrame(earliest, std::min(start, op.frame(QStringLiteral("start_f"))));
+        }
+        if (op.has(QStringLiteral("end_f"))) {
+            includeFrame(earliest, std::min(end, op.frame(QStringLiteral("end_f"))));
+        }
+        return earliest;
+    }
+    if (op.type == QLatin1String("move")) {
+        const int id = op.frame(QStringLiteral("clip_id"));
+        const int oldStart = timeline->getClipPosition(id);
+        int earliest = std::min(oldStart, op.frame(QStringLiteral("at_f")));
+        const int shift = std::min(0, op.frame(QStringLiteral("at_f")) - oldStart);
+        for (int member : OpValidator::groupOf(timeline, id)) {
+            if (timeline->isClip(member)) {
+                const int position = timeline->getClipPosition(member);
+                includeFrame(earliest, position + shift);
+            }
+        }
+        return earliest;
+    }
+    if (op.has(QStringLiteral("start_f"))) {
+        return op.frame(QStringLiteral("start_f"));
+    }
+    if (op.has(QStringLiteral("at_f"))) {
+        return op.frame(QStringLiteral("at_f"));
+    }
+    int earliest = -1;
+    const QJsonArray items = op.params.value(QLatin1String("items")).toArray();
+    for (const QJsonValue &item : items) {
+        includeFrame(earliest, item.toObject().value(QLatin1String("start_f")).toInt(-1));
+    }
+    return earliest;
+}
+
+QJsonObject reviewOp(const Op &op, int start)
+{
+    QJsonObject summary{{QStringLiteral("type"), op.type}, {QStringLiteral("reason"), op.string(QStringLiteral("reason"))}};
+    if (start >= 0) {
+        summary.insert(QStringLiteral("start_f"), start);
+    }
+    static const QStringList detailKeys{QStringLiteral("at_f"), QStringLiteral("end_f"), QStringLiteral("clip_id"), QStringLiteral("track"),
+                                        QStringLiteral("source"), QStringLiteral("pov")};
+    for (const QString &key : detailKeys) {
+        if (op.has(key)) {
+            QJsonValue value = op.params.value(key);
+            if (value.isString()) {
+                value = QJsonValue(value.toString().left(LabelMax));
+            }
+            summary.insert(key, value);
+        }
+    }
+    if (op.has(QStringLiteral("items"))) {
+        summary.insert(QStringLiteral("item_count"), op.params.value(QLatin1String("items")).toArray().size());
+    }
+    return summary;
 }
 
 JsonRpc::RpcResult validateOperations(const QJsonObject &params)
@@ -198,6 +258,7 @@ JsonRpc::RpcResult validateOperations(const QJsonObject &params)
 
 JsonRpc::RpcResult applyOperations(AiBridgeServer *bridge, const QJsonObject &params)
 {
+    const ActivityLog::BatchEdit activity;
     JsonRpc::RpcError error;
     auto timeline = EditorReader::activeTimeline(error);
     if (!timeline) {
@@ -208,9 +269,9 @@ JsonRpc::RpcResult applyOperations(AiBridgeServer *bridge, const QJsonObject &pa
     if (!readBatchHeader(params, QString(), baseRevision, label, error)) {
         return JsonRpc::RpcResult::fail(error);
     }
-    const QJsonValue reason = params.value(QLatin1String("reason"));
-    if (!reason.isUndefined() && !reason.isNull() && (!reason.isString() || reason.toString().size() > ReasonMax)) {
-        return JsonRpc::RpcResult::fail(JsonRpc::invalidParams(QStringLiteral("reason"), QStringLiteral("reason must be a string of at most %1 characters").arg(ReasonMax)));
+    QString reason;
+    if (!readReason(params, reason, error)) {
+        return JsonRpc::RpcResult::fail(error);
     }
 
     // Paint the status before checking the revision; user input stays queued so it cannot slip in between
@@ -238,10 +299,14 @@ JsonRpc::RpcResult applyOperations(AiBridgeServer *bridge, const QJsonObject &pa
     Fun undo = []() { return true; };
     Fun redo = []() { return true; };
     QJsonObject created;
+    QJsonArray reviewOps;
+    int earliest = -1;
     for (Op &op : ops) {
         OpIssue stateError;
         OpOutcome outcome;
-        const bool ok = OpValidator::checkState(timeline, op, stateError, warnings) && TimelineOps::find(op.type)(timeline, op, undo, redo, outcome);
+        const bool valid = OpValidator::checkState(timeline, op, stateError, warnings);
+        const int start = valid ? firstTouchedFrame(timeline, op) : -1;
+        const bool ok = valid && TimelineOps::find(op.type)(timeline, op, undo, redo, outcome);
         if (!ok) {
             undo();
             const QString field = stateError.message.isEmpty() ? outcome.field : stateError.field;
@@ -250,6 +315,8 @@ JsonRpc::RpcResult applyOperations(AiBridgeServer *bridge, const QJsonObject &pa
             showStatus(QStringLiteral("AI: đợt \"%1\" lỗi ở op %2, đã hoàn tác cả đợt.").arg(shortLabel(label)).arg(op.index), InformationMessage, StatusTimeoutMs);
             return JsonRpc::RpcResult::fail(applyFailed(op.index, field, message));
         }
+        includeFrame(earliest, start);
+        reviewOps.append(reviewOp(op, start));
         warnings << outcome.warnings;
         if (!outcome.created.isEmpty()) {
             QJsonArray ids;
@@ -259,8 +326,8 @@ JsonRpc::RpcResult applyOperations(AiBridgeServer *bridge, const QJsonObject &pa
             created.insert(QString::number(op.index), ids);
         }
     }
-    const QString batchId = pushBatch(undo, redo, label);
-    qCInfo(CC_OPS) << "AI batch" << batchId << label << ops.size() << "ops; reason:" << reason.toString();
+    const QString batchId = ActivityLog::push(undo, redo, label, reason, reviewOps, earliest, timeline->uuid().toString());
+    qCInfo(CC_OPS) << "AI batch" << batchId << label << ops.size() << "ops";
     showStatus(QStringLiteral("%1 — xong. Ctrl+Z để hoàn tác.").arg(label), OperationCompletedMessage, StatusTimeoutMs);
     return JsonRpc::RpcResult::ok(QJsonObject{{QStringLiteral("batch_id"), batchId},
                                               {QStringLiteral("revision"), bridge->revisions()->current()},
@@ -271,6 +338,7 @@ JsonRpc::RpcResult applyOperations(AiBridgeServer *bridge, const QJsonObject &pa
 
 JsonRpc::RpcResult addMarkers(AiBridgeServer *bridge, const QJsonObject &params)
 {
+    const ActivityLog::BatchEdit activity;
     JsonRpc::RpcError error;
     const auto timeline = EditorReader::activeTimeline(error);
     if (!timeline) {
@@ -279,6 +347,10 @@ JsonRpc::RpcResult addMarkers(AiBridgeServer *bridge, const QJsonObject &params)
     qint64 baseRevision = -1;
     QString label;
     if (!readBatchHeader(params, QStringLiteral("AI: thêm marker"), baseRevision, label, error)) {
+        return JsonRpc::RpcResult::fail(error);
+    }
+    QString reason;
+    if (!readReason(params, reason, error)) {
         return JsonRpc::RpcResult::fail(error);
     }
     const qint64 current = bridge->revisions()->current();
@@ -300,6 +372,9 @@ JsonRpc::RpcResult addMarkers(AiBridgeServer *bridge, const QJsonObject &params)
         const QJsonValue frame = marker.value(QLatin1String("f"));
         const QJsonValue comment = marker.value(QLatin1String("comment"));
         const QJsonValue category = marker.value(QLatin1String("category"));
+        if (!validReason(marker.value(QLatin1String("reason")))) {
+            errors << OpIssue{i, QStringLiteral("reason"), QStringLiteral("reason must be a string of at most %1 characters").arg(ReasonMax)};
+        }
         if (!frame.isDouble() || frame.toDouble() < 0 || frame.toDouble() > INT_MAX || frame.toDouble() != double(frame.toInt())) {
             errors << OpIssue{i, QStringLiteral("f"), QStringLiteral("f must be a frame number >= 0")};
         }
@@ -320,19 +395,27 @@ JsonRpc::RpcResult addMarkers(AiBridgeServer *bridge, const QJsonObject &params)
     Fun undo = []() { return true; };
     Fun redo = []() { return true; };
     const double fps = pCore->getCurrentFps();
+    QJsonArray reviewOps;
+    int earliest = -1;
     for (int i = 0; i < list.size(); ++i) {
         const QJsonObject marker = list.at(i).toObject();
         const QJsonValue category = marker.value(QLatin1String("category"));
         const int type = category.isDouble() ? category.toInt() : -1;
+        const int frame = marker.value(QLatin1String("f")).toInt();
+        const QString comment = marker.value(QLatin1String("comment")).toString();
         if (!TimelineOps::step(undo, redo, [&](Fun &u, Fun &r) {
-                return MarkerAccess::add(*guides, GenTime(marker.value(QLatin1String("f")).toInt(), fps), marker.value(QLatin1String("comment")).toString(),
-                                         type, u, r);
+                return MarkerAccess::add(*guides, GenTime(frame, fps), comment, type, u, r);
             })) {
             undo();
             return JsonRpc::RpcResult::fail(applyFailed(i, QStringLiteral("f"), QStringLiteral("Kdenlive could not add the guide")));
         }
+        includeFrame(earliest, frame);
+        reviewOps.append(QJsonObject{{QStringLiteral("type"), QStringLiteral("add_markers")},
+                                     {QStringLiteral("reason"), marker.value(QLatin1String("reason")).toString()},
+                                     {QStringLiteral("start_f"), frame},
+                                     {QStringLiteral("comment"), comment}});
     }
-    const QString batchId = pushBatch(undo, redo, label);
+    const QString batchId = ActivityLog::push(undo, redo, label, reason, reviewOps, earliest, timeline->uuid().toString());
     showStatus(QStringLiteral("%1 — xong. Ctrl+Z để hoàn tác.").arg(label), OperationCompletedMessage, StatusTimeoutMs);
     return JsonRpc::RpcResult::ok(QJsonObject{{QStringLiteral("batch_id"), batchId},
                                               {QStringLiteral("revision"), bridge->revisions()->current()},
@@ -341,8 +424,14 @@ JsonRpc::RpcResult addMarkers(AiBridgeServer *bridge, const QJsonObject &params)
 
 JsonRpc::RpcResult importMedia(AiBridgeServer *bridge, const QJsonObject &params)
 {
+    const ActivityLog::BatchEdit activity;
     JsonRpc::RpcError error;
-    if (!EditorReader::activeTimeline(error)) {
+    const auto timeline = EditorReader::activeTimeline(error);
+    if (!timeline) {
+        return JsonRpc::RpcResult::fail(error);
+    }
+    QString reason;
+    if (!readReason(params, reason, error)) {
         return JsonRpc::RpcResult::fail(error);
     }
     const QJsonValue value = params.value(QLatin1String("path"));
@@ -363,6 +452,15 @@ JsonRpc::RpcResult importMedia(AiBridgeServer *bridge, const QJsonObject &params
         return JsonRpc::RpcResult::fail(
             JsonRpc::invalidParams(QStringLiteral("path"), QStringLiteral("the path goes through a link; pass the real location (%1)").arg(canonical)));
     }
+    QString label = normalisedLabel(QStringLiteral("nhập %1").arg(info.fileName()));
+    const QJsonValue customLabel = params.value(QLatin1String("label"));
+    if (!customLabel.isUndefined() && !customLabel.isNull()) {
+        const QString text = customLabel.toString().trimmed();
+        if (!customLabel.isString() || text.isEmpty() || text.size() > LabelMax) {
+            return JsonRpc::RpcResult::fail(JsonRpc::invalidParams(QStringLiteral("label"), QStringLiteral("label must be a string of 1..%1 characters").arg(LabelMax)));
+        }
+        label = normalisedLabel(text);
+    }
 
     struct Waiter
     {
@@ -382,8 +480,11 @@ JsonRpc::RpcResult importMedia(AiBridgeServer *bridge, const QJsonObject &params
     if (binId == QLatin1String("-1")) {
         return JsonRpc::RpcResult::fail(JsonRpc::internalError(QStringLiteral("Kdenlive could not create a clip from %1").arg(canonical)));
     }
-    const QString label = normalisedLabel(QStringLiteral("nhập %1").arg(info.fileName()));
-    const QString batchId = pushBatch(undo, redo, label);
+    const QJsonArray reviewOps{QJsonObject{{QStringLiteral("type"), QStringLiteral("import_media")},
+                                           {QStringLiteral("reason"), QString()},
+                                           {QStringLiteral("file"), info.fileName()},
+                                           {QStringLiteral("source"), binId}}};
+    const QString batchId = ActivityLog::push(undo, redo, label, reason, reviewOps, -1, timeline->uuid().toString());
     if (!waiter->ready) {
         // The clip loads in a worker thread; bridge requests arriving meanwhile wait in the queue
         QEventLoop loop;
@@ -408,22 +509,32 @@ JsonRpc::RpcResult undoBatch(AiBridgeServer *bridge, const QJsonObject &params)
         return JsonRpc::RpcResult::fail(error);
     }
     const QJsonValue id = params.value(QLatin1String("batch_id"));
-    const auto batch = s_batches.constFind(id.toString());
-    if (!id.isString() || batch == s_batches.constEnd()) {
-        return JsonRpc::RpcResult::fail(JsonRpc::notFound(id, QStringLiteral("unknown batch_id (batches are forgotten when the app restarts)")));
+    const auto batch = ActivityLog::status(id.toString());
+    if (!id.isString() || batch.isEmpty() || batch.value(QLatin1String("historical")).toBool()) {
+        return JsonRpc::RpcResult::fail(JsonRpc::notFound(id, QStringLiteral("unknown batch_id in the current undo session")));
     }
-    const auto stack = pCore->undoStack();
-    const int index = stack->index();
-    const auto *top = index < 1 ? nullptr : dynamic_cast<const BatchCommand *>(stack->command(index - 1));
-    if (top == nullptr || top->batchId() != id.toString()) {
-        const QString next = EditorReader::undoLabel(stack->undoText());
+    const QString label = batch.value(QLatin1String("label")).toString();
+    if (!ActivityLog::undo(id.toString())) {
+        const QString next = EditorReader::undoLabel(pCore->undoStack()->undoText());
         return JsonRpc::RpcResult::fail(conflict(bridge->revisions()->current(),
                                                  QStringLiteral("batch \"%1\" is not the latest undo step (next undo: \"%2\"); undo by hand in the app")
-                                                     .arg(*batch, next.isEmpty() ? QStringLiteral("none") : next)));
+                                                     .arg(label, next.isEmpty() ? QStringLiteral("none") : next)));
     }
-    stack->undo();
-    showStatus(QStringLiteral("Đã hoàn tác: %1").arg(*batch), OperationCompletedMessage, StatusTimeoutMs);
-    return JsonRpc::RpcResult::ok(QJsonObject{{QStringLiteral("revision"), bridge->revisions()->current()}, {QStringLiteral("undone"), *batch}});
+    showStatus(QStringLiteral("Đã hoàn tác: %1").arg(label), OperationCompletedMessage, StatusTimeoutMs);
+    return JsonRpc::RpcResult::ok(QJsonObject{{QStringLiteral("revision"), bridge->revisions()->current()}, {QStringLiteral("undone"), label}});
+}
+
+JsonRpc::RpcResult getBatchStatus(const QJsonObject &params)
+{
+    const QJsonValue id = params.value(QLatin1String("batch_id"));
+    if (!id.isString() || id.toString().trimmed().isEmpty()) {
+        return JsonRpc::RpcResult::fail(JsonRpc::invalidParams(QStringLiteral("batch_id"), QStringLiteral("batch_id must be a non-empty string")));
+    }
+    const auto batch = ActivityLog::status(id.toString());
+    if (batch.isEmpty()) {
+        return JsonRpc::RpcResult::fail(JsonRpc::notFound(id, QStringLiteral("unknown batch_id in the current project")));
+    }
+    return JsonRpc::RpcResult::ok(batch);
 }
 
 } // namespace
@@ -433,6 +544,7 @@ void registerMethods(AiBridgeServer &server)
     AiBridgeServer *bridge = &server;
     server.registerMethod(QStringLiteral("list_operations"), [](const QJsonObject &) { return JsonRpc::RpcResult::ok(OpRegistry::listOperations()); });
     server.registerMethod(QStringLiteral("validate_operations"), [](const QJsonObject &params) { return validateOperations(params); });
+    server.registerMethod(QStringLiteral("get_batch_status"), getBatchStatus);
     const auto edit = AiBridgeServer::MethodKind::Edit;
     server.registerMethod(QStringLiteral("apply_operations"), [bridge](const QJsonObject &params) { return applyOperations(bridge, params); }, edit);
     server.registerMethod(QStringLiteral("add_markers"), [bridge](const QJsonObject &params) { return addMarkers(bridge, params); }, edit);

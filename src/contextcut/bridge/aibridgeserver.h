@@ -52,6 +52,8 @@ public:
     QString bridgeFilePath() const;
     const QString &session() const;
     RevisionTracker *revisions() const;
+    int authenticatedClients() const;
+    bool busy() const { return m_processing || !m_exclusiveReason.isEmpty(); }
 
 private:
     explicit AiBridgeServer(QObject *parent);

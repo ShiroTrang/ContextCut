@@ -427,7 +427,7 @@ def build_server(bridge: BridgeClient | None = None) -> MCPServer:
         base_rev: Annotated[int | None, Field(description="rev từ get_outline, null khi tạo dàn ý lần đầu")] = None,
         patch: Annotated[list[dict[str, Any]] | None, Field(description="Đoạn cần sửa, gồm id và các trường cần đổi")] = None,
     ) -> str:
-        """Lưu đề xuất dàn ý hoặc cập nhật đoạn đã dựng. Giữ quyết định và ghi chú của Nhan trong dock Dàn ý AI.
+        """Lưu đề xuất dàn ý hoặc cập nhật đoạn đã dựng. Giữ quyết định và ghi chú của Nhan trong tab Dàn ý của dock Hoạt động AI.
         Truyền đúng một trong outline hoặc patch. Patch chỉ sửa đoạn có sẵn và không nhận user_note.
         Đánh dấu đã dựng: `patch=[{id, status: "built", built: {label, batch_id}}]` — không gửi lại cả dàn ý.
         Dàn ý có version: 1, title, game và segments. Mỗi đoạn có id, title, role (hook/context/body/climax/meanwhile/ending),
@@ -464,7 +464,7 @@ def build_server(bridge: BridgeClient | None = None) -> MCPServer:
         except outline_file.OutlineError as e:
             raise ToolError(str(e)) from e
         return compact({"rev": saved["rev"], "summary": outline_file.summary(saved), "warnings": warnings,
-                        "reminder": "Nhắc Nhan duyệt trong dock Dàn ý AI (View › Dàn ý AI); chỉ dựng đoạn approved."})
+                        "reminder": "Nhắc Nhan duyệt trong tab Dàn ý của dock Hoạt động AI; chỉ dựng đoạn approved."})
 
     @read_tool
     async def get_timeline(
@@ -820,7 +820,7 @@ def build_server(bridge: BridgeClient | None = None) -> MCPServer:
     ) -> str:
         """Sửa timeline đang mở: cả đợt là MỘT bước undo nhãn "AI: …" (Ctrl+Z hoàn tác cả đợt). Người dùng sửa chen
         ngang (revision khác base_revision) thì bị từ chối, không đổi gì. Op nào lỗi thì cả đợt tự hoàn tác.
-        Trả batch_id (cho undo_batch), revision mới, created (id clip mới theo op), warnings. Op caption có speaker được
+        Trả batch_id (cho get_batch_status và undo_batch), revision mới, created (id clip mới theo op), warnings. Op caption có speaker được
         tự điền style theo người nói và bắt mép về đầu/cuối từ trong transcript (snapped cho biết đã dời gì)."""
         ops, snapped, cuts = await enrich_ops(ops)
         require_valid_cuts(cuts)
@@ -849,12 +849,21 @@ def build_server(bridge: BridgeClient | None = None) -> MCPServer:
         return await call("add_markers", present(markers=markers, base_revision=base_revision, label=label),
                           resend=False)
 
+    @read_tool
+    async def get_batch_status(
+        batch_id: Annotated[str, Field(min_length=1, description="batch_id của đợt sửa AI trong project đang mở")],
+    ) -> str:
+        """Đọc nhãn, lý do, op và trạng thái đợt sửa trong dock Hoạt động AI: pending, kept, undone hoặc discarded.
+        can_undo cho biết đợt còn hoàn tác được ngay. can_keep dành cho nút Giữ của người dùng trong app.
+        Lịch sử từ lần mở trước (historical) chỉ để xem. Id lạ trả lỗi not_found."""
+        return await call("get_batch_status", {"batch_id": batch_id})
+
     @tool(DESTRUCTIVE)
     async def undo_batch(
-        batch_id: Annotated[str, Field(min_length=1, description="batch_id do apply_operations/add_markers trả")],
+        batch_id: Annotated[str, Field(min_length=1, description="batch_id của đợt sửa AI trong project đang mở")],
     ) -> str:
         """Hoàn tác đợt sửa của chính mình, chỉ khi nó còn là bước undo trên cùng (như Ctrl+Z một lần).
-        Người dùng đã sửa thêm thì bị từ chối: nhờ người dùng tự hoàn tác."""
+        Xem can_undo qua get_batch_status. Nút Giữ của người dùng chỉ đánh dấu đã xem."""
         result = await bridge_call("undo_batch", {"batch_id": batch_id}, resend=False)
         if comp := pov_batches.pop(batch_id, None):
             await mirror_pov(comp, result)

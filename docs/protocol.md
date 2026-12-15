@@ -74,7 +74,7 @@ Mỗi frame text là một object JSON-RPC 2.0. Không hỗ trợ batch (mảng)
 | -32005 | `busy` | Project đang nạp hoặc đang đóng; đang mở project khác (`open_project`, message nói lý do) **[P2c]**; quá số hộp xác nhận | |
 | -32006 | `validation_failed` | Ops không hợp lệ, chưa đổi gì **[P1c]** | `errors[]` |
 | -32007 | `apply_failed` | Một op lỗi giữa chừng, cả đợt đã hoàn tác **[P1c]** | `op_index`, `field`, `reason` |
-| -32008 | `not_found` | Id clip/track/sequence không tồn tại | `id` |
+| -32008 | `not_found` | Id clip, track, sequence hoặc đợt sửa không tồn tại trong phạm vi đang tra | `id` |
 
 Mã đóng WebSocket: `4401` sai/thiếu token, `4408` hết giờ `auth`, `4429` quá số kết nối.
 
@@ -90,7 +90,7 @@ Mã đóng WebSocket: `4401` sai/thiếu token, `4408` hết giờ `auth`, `4429
 
 - `revision` là số nguyên app tăng mỗi khi timeline có thể đã đổi: mỗi lần undo stack đổi chỉ số (sửa tay, sửa của AI, undo, redo), mỗi lần mô hình timeline thêm/xoá/dời hàng hoặc reset, mỗi lần đổi project hoặc đổi sequence đang mở. Chọn clip, dời playhead, cuộn, zoom **không** tăng revision.
 - Chỉ phép so sánh bằng là có nghĩa. Giá trị **bắt đầu ngẫu nhiên** mỗi lần chạy (1…2³⁰), nên revision đọc từ lần chạy trước gần như không thể trùng.
-- Mọi kết quả đọc có `revision`. Lệnh sửa **[P1c]** bắt buộc `base_revision`; khác revision hiện tại → `conflict` kèm `current_revision`, timeline không đổi gì; AI đọc lại rồi gửi lại.
+- Kết quả đọc timeline có `revision`. Lệnh sửa theo revision **[P1c]** bắt buộc `base_revision`; khác revision hiện tại → `conflict` kèm `current_revision`, timeline không đổi gì; AI đọc lại rồi gửi lại.
 - Đợt sửa thành công trả revision mới sau đợt đó.
 
 ## 7. Phân trang
@@ -113,6 +113,7 @@ Mã đóng WebSocket: `4401` sai/thiếu token, `4408` hết giờ `auth`, `4429
 | `apply_operations` | Một đợt op = một bước undo có nhãn | P1c |
 | `add_markers` | Thêm guide/marker để Nhan xem | P1c |
 | `undo_batch` | Hoàn tác đợt vừa áp dụng (khi còn là bước undo trên cùng) | P1c |
+| `get_batch_status` | Đọc trạng thái và chi tiết đợt sửa trong dock Hoạt động AI | P5a |
 | `import_media` | Nhập một file media vào bin (một bước undo) | P1c |
 | `list_subtitles` | Phụ đề trên track phụ đề của sequence đang mở; phân trang | P2a |
 | `get_scene` | XML MLT của sequence đang mở như khi xuất (để `melt` dựng khung hình, xuất file) | P2b |
@@ -265,7 +266,7 @@ Kết quả:
 ```
 
 - `base_revision` (bắt buộc): `revision` vừa đọc. Khác revision hiện tại → `conflict` kèm `current_revision`, **không đổi gì**. Kiểm trước mọi thứ khác (kể cả kiểm tham số).
-- `label` (bắt buộc, 1…200 ký tự): tên bước undo trong Undo History; app thêm `"AI: "` nếu thiếu. `reason` (không bắt buộc, ≤ 500 ký tự) ở cả đợt và từng op: lý do một câu, P5 hiện trong dock Hoạt động AI.
+- `label` (bắt buộc, 1…200 ký tự): tên bước undo và tên đợt trong dock Hoạt động AI. App thêm `"AI: "` nếu thiếu. `reason` (không bắt buộc, ≤ 500 ký tự) ở cả đợt và từng op: lý do một câu, hiện trong dock Hoạt động AI.
 - `ops`: 1…200 op. Trường lạ trong op bị bỏ qua kèm cảnh báo (dễ thấy gõ sai tên trường).
 - **Một đợt = một bước undo.** Mọi op gom `Fun undo/redo` rồi `pCore->pushUndo` đúng một lần. Ctrl+Z một lần hoàn tác cả đợt.
 - Tham số sai kiểu/khoảng (kiểm trước khi chạy) → `validation_failed`, `data.errors = [{"op_index", "field", "message"}]`, không đổi gì.
@@ -334,7 +335,7 @@ Thêm guide trên sequence đang mở, một bước undo (nhãn mặc định `
 
 ### 8.7 `undo_batch` [P1c]
 
-`{"batch_id": "5f0c…"}` → hoàn tác đợt (của `apply_operations` hoặc `add_markers`) **chỉ khi** đợt đó còn là bước undo trên cùng (giống bấm Ctrl+Z đúng một lần). Kết quả `{"revision", "undone": "<nhãn>"}`. Đã có bước khác chồng lên (người dùng sửa tay, đợt sau) hoặc đợt đã bị hoàn tác → `conflict`; `batch_id` lạ (kể cả của lần chạy app trước) → `not_found`. P5 mở rộng thành Giữ/Hoàn tác trong dock Hoạt động AI.
+`{"batch_id": "5f0c…"}` → hoàn tác đợt **chỉ khi** đợt đó còn là bước undo trên cùng (giống bấm Ctrl+Z đúng một lần). Kết quả `{"revision", "undone": "<nhãn>"}`. Đã có bước khác chồng lên (người dùng sửa tay, đợt sau) hoặc đợt đã bị hoàn tác → `conflict`. `batch_id` lạ → `not_found`. Xem `can_undo` từ `get_batch_status` trước khi hoàn tác. Nút **Hoàn tác** trong dock Hoạt động AI dùng cùng quy tắc.
 
 ### 8.8 `import_media` [P1c]
 
@@ -443,16 +444,35 @@ Xuất file thật do `contextcut-ai` làm (melt trên `get_scene`), **chỉ sau
 - `state`: `pending`; `opened` (project mới đang mở); `cancelled` (người dùng bấm Cancel ở hộp lưu, hoặc lưu thất bại, hoặc app đang chạy tác vụ không cho đóng project: project cũ **còn nguyên**); `failed` (Kdenlive không mở được file; project cũ đã đóng theo lựa chọn của người dùng, app mở project trống).
 - `dialog`: hộp thoại modal đang hiện trong app (tiêu đề + chữ) khi `pending`, để agent nói người dùng đang được hỏi gì; `null` nếu không có.
 - Chỉ nhớ lần mở gần nhất; id khác → `not_found`.
-- Đổi project làm mọi id clip/track/đợt (`batch_id`) của project cũ hết giá trị; `revision` đổi.
+- Đổi project làm `revision` đổi. Đọc lại id clip và track của project mới. `batch_id` của project cũ có thể tra trong lịch sử chỉ đọc khi mở lại đúng project.
 
 ### 8.14 Dàn ý: file chung, không qua cầu nối [P3d]
 
-Dàn ý là `<companion_dir>/outline.json` (UTF-8, `version` 1; định dạng ở `docs/plans/P3.md` Task 12): MCP server ghi qua `save_outline` (`updated_by: "ai"`), dock "Dàn ý AI" của app ghi khi Nhan bấm Duyệt/Bỏ/sửa ghi chú (`updated_by: "app"`). Luật chung cho cả hai bên:
+Dàn ý là `<companion_dir>/outline.json` (UTF-8, `version` 1; định dạng ở `docs/plans/P3.md` Task 12): MCP server ghi qua `save_outline` (`updated_by: "ai"`), app ghi khi Nhan bấm Duyệt/Bỏ/sửa ghi chú trong tab **Dàn ý** của dock **Hoạt động AI** (`updated_by: "app"`). Luật chung cho cả hai bên:
 
 - Ghi trong lúc giữ khoá byte 0 của `<companion_dir>/outline.lock` (Windows `LockFileEx` ↔ `msvcrt.locking`; hệ điều hành nhả khi đóng file/chết tiến trình), đọc lại file, so `rev` với `rev` mình đã đọc: khác → không ghi (AI: lỗi `conflict`; app: nạp lại, báo "bấm lại"). Giống → ghi nguyên tử (file tạm cùng thư mục + đổi tên), `rev + 1`, `updated_at` ISO-8601 có múi giờ.
 - File hỏng (JSON/schema sai) thì không bên nào ghi đè; báo lỗi.
 - App theo dõi file bằng `QFileSystemWatcher` (file + thư mục, vì ghi nguyên tử đổi file), nạp lại sau ~150 ms.
 - Quyết định của Nhan thắng: AI không đổi `user_note`, không đưa `approved`/`rejected` về `proposed`, chỉ đặt `built` cho đoạn đã duyệt; AI đổi khoảng/kiểu/vai trò/POV/nhạc của đoạn đã duyệt thì đoạn đó về `proposed` (Nhan duyệt lại).
+
+### 8.15 `get_batch_status` [P5a]
+
+`{"batch_id": "5f0c…"}` đọc một đợt trong project đang mở. `batch_id` thiếu, rỗng hoặc sai kiểu → `invalid_params` (`field: "batch_id"`). Id lạ → `not_found`.
+
+| Trường | Kiểu | Ý nghĩa |
+| --- | --- | --- |
+| `batch_id` | string | Id đợt sửa |
+| `label`, `reason` | string | Nhãn và lý do của đợt |
+| `ops` | array | Các op, mỗi op có `type`, `reason` và chi tiết tương ứng |
+| `start_f` | int hoặc `null` | Mốc timeline để xem đợt, nếu có |
+| `sequence` | UUID | Sequence của đợt |
+| `created_at` | string | Thời điểm tạo theo ISO 8601 |
+| `status` | string | `pending` chưa bấm Giữ, `kept` đã bấm Giữ, `undone` đã hoàn tác, `discarded` đã bị bỏ khỏi nhánh làm lại |
+| `can_undo` | bool | Đợt còn là bước undo trên cùng và có thể hoàn tác |
+| `can_keep` | bool | Người dùng có thể bấm Giữ trong app |
+| `historical` | bool | Đợt được nạp lại từ lịch sử của project, chỉ để xem |
+
+**Giữ** chỉ đánh dấu người dùng đã xem. Người dùng vẫn có thể hoàn tác đợt đã giữ nếu đợt đó còn là bước trên cùng. Chỉ người dùng bấm **Giữ** trong app. Sau khi mở lại project, đợt lịch sử có `can_undo: false` và `can_keep: false`.
 
 ## 9. Phiên bản
 

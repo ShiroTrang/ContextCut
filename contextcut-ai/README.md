@@ -20,7 +20,7 @@ Project uv, Python 3.11, `mcp==2.3.0`. Tài liệu thiết kế: `docs/specs/202
 | `src/contextcut_ai/{transcript,captions}.py` | Đọc transcript, đổi sang frame timeline/nguồn; ghép dòng phụ đề, style câu đắt theo người nói |
 | `src/contextcut_ai/{moments,game_presets}.py`, `analysis/moments_job.py` | `analyze_moments` và `find_moments` dò khoảnh khắc nền, đọc kết quả và lời thoại quanh mốc. Preset trong `presets/games/` |
 | `src/contextcut_ai/{assets,montage}.py`, `analysis/beats.py` | `list_assets`, `detect_beats`, `beat_montage` chọn nhạc, dò phách, xem trước và dựng montage trong một bước undo |
-| `src/contextcut_ai/outline.py` | `get_outline`, `save_outline` lưu dàn ý có `rev`, dùng chung với dock Dàn ý AI để Nhan duyệt |
+| `src/contextcut_ai/outline.py` | `get_outline`, `save_outline` lưu dàn ý có `rev`, dùng chung với tab Dàn ý của dock Hoạt động AI |
 | `src/contextcut_ai/cutcheck.py` | Kiểm mép chèn bản ghi trong `validate_operations`, `apply_operations` và `beat_montage` |
 | `src/contextcut_ai/pov.py`, `analysis/pov_job.py`, `analysis/pov_sync.py` | `register_pov`, `list_povs`, `sync_pov` lưu góc quay, đo lệch âm thanh trên CPU (NumPy và SciPy trong extra `moments`) hoặc nhận cặp mốc tay |
 | `tools/p4_fixture.py` | Tạo hai video thử từ hai luồng âm thanh OBS với độ lệch biết trước, xem `docs/handoff/P4a.md` |

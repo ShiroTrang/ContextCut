@@ -93,6 +93,12 @@ OPERATIONS = {"ops": [{"type": "split", "summary": "Cut a clip in two",
 
 APPLIED = {"batch_id": "b-1", "revision": 1873460, "label": "AI: cắt đoạn chết", "created": {"0": [87, 88]},
            "warnings": []}
+BATCH_STATUS = {
+    "batch_id": APPLIED["batch_id"], "label": APPLIED["label"], "reason": "Bỏ đoạn chờ",
+    "ops": [{"type": "cut_range", "start_f": 500, "end_f": 600, "reason": "Cả nhóm đang đợi"}],
+    "start_f": 500, "sequence": "2ace487f-5bfd-4906-9949-8e0bdcaf977c", "created_at": "2026-12-15T08:15:00Z",
+    "status": "pending", "can_undo": True, "can_keep": True, "historical": False,
+}
 
 
 def default_responses() -> dict[str, Response]:
@@ -104,6 +110,7 @@ def default_responses() -> dict[str, Response]:
         "list_operations": copy.deepcopy(OPERATIONS),
         "validate_operations": {"ok": True, "errors": [], "warnings": []},
         "apply_operations": copy.deepcopy(APPLIED),
+        "get_batch_status": copy.deepcopy(BATCH_STATUS),
         "add_markers": {"batch_id": "b-2", "revision": 1873470, "added": 1},
         "undo_batch": {"revision": 1873480, "undone": "AI: cắt đoạn chết"},
         "import_media": {"batch_id": "b-3", "revision": 1873490, "source": copy.deepcopy(SOURCES["sources"][1])},

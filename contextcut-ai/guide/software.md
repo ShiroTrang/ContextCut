@@ -54,7 +54,7 @@ Mặc định chỉ dùng POV của Nhan. Chỉ thêm góc quay khi Nhan yêu c�
 
 ## Revision
 
-- Mọi kết quả đọc có `revision`. Khác lần trước nghĩa là timeline có thể đã đổi (người dùng sửa, undo, redo, đổi sequence hay project). Chỉ so bằng; giá trị không có thứ tự.
+- Kết quả đọc timeline có `revision`. Khác lần trước nghĩa là timeline có thể đã đổi (người dùng sửa, undo, redo, đổi sequence hay project). Chỉ dùng phép so sánh bằng vì giá trị không có thứ tự.
 - Chọn clip, dời playhead, zoom timeline không đổi `revision`.
 - Lệnh sửa gửi `base_revision` = `revision` vừa đọc. Người dùng sửa chen ngang thì lệnh bị từ chối (`conflict`), timeline không đổi gì: đọc lại rồi đề xuất lại.
 - `get_editor_state` có `undo`: `next_undo` là nhãn bước Ctrl+Z sẽ hoàn tác (đợt của agent mang nhãn `AI: …`).
@@ -87,6 +87,11 @@ Mặc định chỉ dùng POV của Nhan. Chỉ thêm góc quay khi Nhan yêu c�
 - Chèn và dời chỉ vào chỗ trống: cần chỗ thì `cut_range`/`move` trước, trong cùng đợt.
 - `add_markers(markers, base_revision)` thêm marker (`f`, `comment`, `category`) để chỉ chỗ cho người dùng xem: một bước undo riêng.
 
+## Hoạt động AI
+
+- Dock **Hoạt động AI** hiện nhãn, lý do và các op của mỗi đợt. Người dùng chọn đợt để xem chi tiết và nhảy tới mốc timeline nếu có. Tab **Dàn ý** trong cùng dock là nơi duyệt từng đoạn của dàn ý.
+- `get_batch_status(batch_id)` đọc trạng thái `pending` (chờ xem), `kept` (đã bấm **Giữ**), `undone` (đã hoàn tác) hoặc `discarded` (đã bị bỏ khỏi nhánh làm lại). Để biết `undo_batch` có thể chạy ngay, xem `can_undo`.
+- Chỉ người dùng bấm **Giữ** trong app để đánh dấu đã xem. Đợt đã giữ vẫn hoàn tác được nếu còn là bước undo trên cùng. Đợt nạp lại khi mở project có `historical: true` và chỉ để xem.
 
 ## Lời thoại (transcript)
 
@@ -187,7 +192,8 @@ Client không hiện ảnh thì mở file theo đường dẫn trong phần ch�
 | `list_sources` | Mọi clip trong bin (nhạc, ảnh, title, bản ghi): id làm `source` | **bây giờ** |
 | `list_operations`, `validate_operations` | Danh mục op + schema; kiểm một đợt không đổi gì | **bây giờ** |
 | `apply_operations` | Sửa timeline, mỗi đợt một bước undo nhãn `AI: …`. Có `cut_range`, `split`, `trim`, `move`, `insert_clip`, `add_music`, `title_card`, `caption`, `add_subtitles`, `clear_subtitles`, `zoom`, `pov_placeholder`, `pov_switch` | **bây giờ** |
-| `add_markers`, `undo_batch` | Thêm marker; hoàn tác đợt vừa áp dụng | **bây giờ** |
+| `add_markers`, `undo_batch` | Thêm marker hoặc hoàn tác đợt còn ở bước undo trên cùng | **bây giờ** |
+| `get_batch_status` | Đọc chi tiết và trạng thái duyệt của đợt trong dock Hoạt động AI | **bây giờ** |
 | `import_media` | Nhập file media (nhạc, SFX, video, ảnh) vào bin | **bây giờ** |
 | `set_track_map` | Sửa sơ đồ track audio của bản ghi (stream nào là Mic, Discord, game) | **bây giờ** |
 | `get_job`, `cancel_job` | Theo dõi / huỷ job nền (phiên âm, dựng khung hình, xuất) | **bây giờ** |
@@ -201,7 +207,7 @@ Client không hiện ảnh thì mở file theo đường dẫn trong phần ch�
 | `get_viewer_frame` | Khung người dùng đang xem trong monitor | **bây giờ** |
 | `export` | Xuất MP4 (YouTube 1080p60 hoặc theo project) sau khi người dùng bấm Xuất trong app; kiểm ffprobe | **bây giờ** |
 | `open_project` | Mở project `.kdenlive` khác (app hỏi lưu project đang sửa) | **bây giờ** |
-| `get_outline`, `save_outline` | Dàn ý chung với dock "Dàn ý AI": Nhan duyệt từng đoạn; gửi lại `rev` vừa đọc | **bây giờ** |
+| `get_outline`, `save_outline` | Đọc hoặc lưu dàn ý dùng chung với tab Dàn ý của dock Hoạt động AI. Nhan duyệt từng đoạn. Gửi lại `rev` vừa đọc | **bây giờ** |
 | `list_assets` | Thư viện nhạc/SFX/meme của máy (id, giấy phép, tag) | **bây giờ** |
 | `detect_beats` | Dò phách (job nền, cache theo file nhạc) | **bây giờ** |
 | `beat_montage` | Xếp khoảnh khắc lên phách, cắt đúng phách ±1 frame; `preview` trước, áp dụng một bước undo | **bây giờ** |

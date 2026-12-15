@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 ContextCut contributors
 # SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-KDE-Accepted-GPL
-"""Đọc, kiểm và ghi dàn ý dùng chung với dock Dàn ý AI."""
+"""Đọc, kiểm và ghi dàn ý dùng chung với tab Dàn ý của dock Hoạt động AI."""
 
 from __future__ import annotations
 
