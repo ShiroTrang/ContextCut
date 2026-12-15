@@ -48,7 +48,7 @@ def gpu_lock_file() -> Path:
 def find_tool(name: str) -> str:
     """`CONTEXTCUT_FFMPEG_DIR` → ffmpeg của MSYS2 dự án (`<repo>\\..\\env\\msys64\\ucrt64\\bin`) → PATH."""
     exe = name if name.lower().endswith(".exe") or os.name != "nt" else name + ".exe"
-    dirs = [os.environ.get("CONTEXTCUT_FFMPEG_DIR"),
+    dirs = [os.environ.get("CONTEXTCUT_FFMPEG_DIR"), REPO / "bin",
             str(Path(os.environ.get("CONTEXTCUT_MSYS2") or REPO.parent / "env" / "msys64") / "ucrt64" / "bin")]
     for d in dirs:
         if d and (Path(d) / exe).is_file():

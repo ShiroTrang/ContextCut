@@ -38,5 +38,16 @@
     <file>fonts/JetBrainsMono.ttf</file>
     <file>fonts/BeVietnamPro-OFL.txt</file>
     <file>fonts/JetBrainsMono-OFL.txt</file>
+    <file>setup/welcome.png</file>
+    <file>setup/gamepad-2.svg</file>
+    <file>setup/ellipsis.svg</file>
+    <file>setup/chevron-down.svg</file>
+    <file>setup/chevron-right.svg</file>
+    <file>setup/cpu.svg</file>
+    <file>setup/check.svg</file>
+    <file>setup/hard-drive.svg</file>
+    <file>setup/info.svg</file>
+    <file>setup/cable.svg</file>
+    <file>setup/check-white.svg</file>
   </qresource>
 </RCC>

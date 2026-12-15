@@ -143,7 +143,7 @@ def run(params: dict[str, Any], report: Callable[..., None],
         if backend is None:
             report(f"nạp model {model}")
             backend = load_backend(model, device=params.get("device", "auto"),
-                                   allow_download=params.get("allow_download", False))
+                                   allow_download=params.get("allow_download", False), report=report)
         return backend
 
     with gpu.VramMonitor() as vram:

@@ -11,6 +11,7 @@ from __future__ import annotations
 import gc
 import importlib.util
 import re
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any, Protocol
 
@@ -72,7 +73,7 @@ class ModelInfo:
     how: str = ""
     lag_s: float = 0.0
 
-    def locate(self, allow_download: bool = False) -> str:
+    def locate(self, allow_download: bool = False, report: Callable | None = None) -> str:
         if self.local:
             path = models_dir() / self.local
             if (path / "model.bin").exists():
@@ -83,6 +84,22 @@ class ModelInfo:
         try:
             if self.filename:
                 return hf_hub_download(self.repo, self.filename, local_files_only=not allow_download)
+            if allow_download and report:
+                # The hub supplies the file count, not a byte count. Keep overall job
+                # progress separate so a completed download never looks like a finished transcription.
+                from tqdm.auto import tqdm
+                name = self.name
+
+                class DownloadFiles(tqdm):
+                    def __iter__(self):
+                        report(f"Đang tải {name} · 0/{self.total} tệp")
+                        for count, item in enumerate(super().__iter__(), 1):
+                            report(f"Đang tải {name} · {count}/{self.total} tệp")
+                            yield item
+
+                folder = snapshot_download(self.repo, tqdm_class=DownloadFiles)
+                report(f"Đang nạp {name}")
+                return folder
             return snapshot_download(self.repo, local_files_only=not allow_download)
         except (LocalEntryNotFoundError, FileNotFoundError, OSError) as e:
             if allow_download:
@@ -117,7 +134,7 @@ class Backend(Protocol):
 def _cuda_available_ct2() -> bool:
     import ctranslate2
     try:
-        return ctranslate2.get_cuda_device_count() > 0
+        return ctranslate2.get_cuda_device_count() > 0 and "int8_float16" in ctranslate2.get_supported_compute_types("cuda")
     except Exception:  # noqa: BLE001 — thiếu DLL CUDA: coi như không có GPU
         return False
 
@@ -214,12 +231,13 @@ class ParakeetBackend:
             self._torch.cuda.empty_cache()
 
 
-def load(name: str | None = None, device: str = "auto", allow_download: bool = False) -> Backend:
+def load(name: str | None = None, device: str = "auto", allow_download: bool = False,
+         report: Callable | None = None) -> Backend:
     name = name or default_model()
     if name not in MODELS:
         raise ValueError(f"model {name!r} không có; chọn một trong: {', '.join(MODELS)}")
     info = MODELS[name]
-    path = info.locate(allow_download)
+    path = info.locate(allow_download, report)
     if info.engine == "nemo":
         return ParakeetBackend(name, path, device)
     return FasterWhisperBackend(name, path, device)

@@ -6,6 +6,7 @@ SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-KDE-Accepted-GPL
 */
 
 #include "core.h"
+#include "contextcut/app/setupbackend.h" // ContextCut: first-run setup
 #ifdef CRASH_AUTO_TEST
 #include "logger.hpp"
 #endif
@@ -373,6 +374,8 @@ int main(int argc, char *argv[])
 
     QCommandLineOption disableWelcome(QStringLiteral("no-welcome"), i18n("Do not show any welcome screen."));
     parser.addOption(disableWelcome);
+    const QCommandLineOption setupOption(QStringLiteral("setup"), i18n("Thiết lập ContextCut và kết nối trợ lý.")); // ContextCut
+    parser.addOption(setupOption);
 
     QCommandLineOption debugOption(QStringLiteral("debug"), i18n("Show some development specific features in the UI, disable all exclude lists for assets."));
     parser.addOption(debugOption);
@@ -575,7 +578,10 @@ int main(int argc, char *argv[])
 
     KDDockWidgets::initFrontend(KDDockWidgets::FrontendType::QtWidgets);
 
-    if (!Core::build(packageType, false, parser.isSet(debugOption), app.url.isEmpty() && clipsToLoad.isEmpty() && !parser.isSet(disableWelcome))) {
+    // ContextCut: no interactive setup for renders, reports or unattended project launches.
+    const bool welcome = app.url.isEmpty() && clipsToLoad.isEmpty() && !parser.isSet(disableWelcome);
+    const bool setup = ContextCut::SetupBackend::showIfNeeded(parser.isSet(setupOption), welcome);
+    if (!Core::build(packageType, false, parser.isSet(debugOption), welcome && !setup)) {
         // App is crashing, delete config files and restart
         result = EXIT_CLEAN_RESTART;
     } else {

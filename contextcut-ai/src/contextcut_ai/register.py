@@ -31,6 +31,12 @@ CODEX_TIMEOUT = 60  # giây; lần đầu nạp Python + thư viện có thể c
 
 
 def server_command(project_dir: Path = PROJECT_DIR) -> tuple[str, list[str]]:
+    portable = project_dir.parent / "bin" / "uv.exe"
+    if portable.is_file():
+        # Python 3.11 on Windows can misdecode non-ASCII editable .pth files.
+        # Keep src as cwd for the server and the analysis workers it spawns.
+        return str(portable.resolve()), ["--directory", str(project_dir / "src"), "run", "--no-sync",
+                                         "python", "-X", "utf8", "-m", "contextcut_ai.mcp_server"]
     uv = shutil.which("uv")
     if uv is None:
         raise SystemExit("không thấy uv trên PATH (cài: https://docs.astral.sh/uv/)")

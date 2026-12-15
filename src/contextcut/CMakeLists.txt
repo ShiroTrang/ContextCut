@@ -6,6 +6,8 @@
 set(kdenlive_SRCS
   ${kdenlive_SRCS}
   contextcut/app/activitydock.cpp
+  contextcut/app/setupbackend.cpp
+  contextcut/app/setupwizard.cpp
   contextcut/app/workspacebar.cpp
   contextcut/app/easymedia.cpp
   contextcut/app/workspace.cpp
