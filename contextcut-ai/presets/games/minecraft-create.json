@@ -1,7 +1,12 @@
 {
   "id": "minecraft-create",
   "name": "Minecraft Forge 1.20.1 + Create",
-  "version": 2,
+  "version": 3,
+  "hud_zones": [
+    {"name": "Bản đồ nhỏ", "rect": [0.82, 0, 0.18, 0.32]},
+    {"name": "Máu, giáp và thanh vật phẩm", "rect": [0.28, 0.74, 0.44, 0.26]},
+    {"name": "Tâm ngắm", "rect": [0.48, 0.46, 0.04, 0.08]}
+  ],
   "aliases": ["minecraft"],
   "notes": "Các ngưỡng và vùng là ước đoán ban đầu, sẽ chỉnh theo bản ghi ở P3b.",
   "scan": {"scene_cut_min": 0.6},

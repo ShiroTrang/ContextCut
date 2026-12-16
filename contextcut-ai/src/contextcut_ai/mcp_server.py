@@ -29,7 +29,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from . import __version__, assets, captions, cutcheck, exporter, game_presets, guide, jobs, media, moments, montage
 from . import outline as outline_file
-from . import paths, pov, pov_edit, trackmap, transcript, vision
+from . import chapters, paths, pov, pov_edit, series, series_edit, trackmap, transcript, vision
 from .analysis import asr, beats, pov_job
 from .bridge_client import BridgeClient
 from .errors import BridgeError, RpcError, agent_message
@@ -55,6 +55,8 @@ OPS_SUMMARY = (
     "zoom{start_f,end_f,scale=1.2,focus_x,focus_y (0…1, điểm đứng yên),ramp_in_f?,ramp_out_f=0,ease=out|in|linear|smooth,"
     "track?} zoom vào gameplay trong một clip. "
     "visual_preset{clip_id,start_f,end_f,preset=freeze_red|freeze_bw|flash|glitch|shake} nhấn hình trong một clip. "
+    "day_counter{start_f?,end_f?,style?,main_track?,track?} tính DAY N theo bản ghi; "
+    "callout{kind=arrow|frame,rect,text?,point?,start_f,end_f,track?} tránh HUD. Tách hai loại này thành đợt riêng. "
     "Clip có tiếng đi cặp (linked) được cắt/dời cùng. Schema đầy đủ: list_operations."
 )
 
@@ -173,11 +175,15 @@ def build_server(bridge: BridgeClient | None = None) -> MCPServer:
         """Mọi item của sequence (gộp các trang) kèm revision của trang đầu."""
         first = await bridge_call("get_timeline", {"limit": 1000})
         items, cursor = list(first["items"]), first.get("next_cursor")
+        sources = dict(first.get("sources", {}))
         while cursor:
             page = await bridge_call("get_timeline", {"limit": 1000, "cursor": cursor})
+            if page["revision"] != first["revision"]:
+                raise ToolError("Timeline đã đổi giữa hai trang, đọc lại từ đầu.")
+            sources.update(page.get("sources", {}))
             items += page["items"]
             cursor = page.get("next_cursor")
-        return first | {"items": items}
+        return first | {"items": items, "sources": sources, "next_cursor": None}
 
     async def timed_segments(recording: str | None, on: str) -> tuple[list[dict[str, Any]], dict[str, Any], Any]:
         """Câu của transcript đã đổi ra frame (timeline hoặc nguồn) + thông tin trang (revision, fps) + store."""
@@ -272,6 +278,13 @@ def build_server(bridge: BridgeClient | None = None) -> MCPServer:
                                        montage=montage, pov_edges=pov_edges)
 
     async def enrich_ops(ops: list[dict[str, Any]]) -> tuple[list[dict], list[dict], dict]:
+        if any(op.get("type") in series_edit.TYPES for op in ops):
+            try:
+                comp, _, timeline, days = await series_context()
+                games = {rid: rec.get("game") for rid, rec in trackmap.RecordingStore(comp).raw().items()}
+                ops = series_edit.expand(ops, timeline, days, games)
+            except (ValueError, OSError) as e:
+                raise SeriesError(str(e)) from e
         enriched, snapped = await enrich_captions(ops)
         cuts = {"errors": [], "warnings": []}
         pov_edges = None
@@ -519,14 +532,108 @@ def build_server(bridge: BridgeClient | None = None) -> MCPServer:
         result = await bridge_call("list_recordings", present(limit=limit, cursor=cursor))
         if result.get("recordings"):
             try:
-                store = trackmap.RecordingStore(paths.companion_dir(await bridge_call("get_editor_state")))
+                state = await bridge_call("get_editor_state")
+                comp = paths.companion_dir(state)
+                days = series.read_days(comp, result["recordings"], state["profile"]["fps"])
+                records = trackmap.RecordingStore(comp).raw()
             except paths.ProjectNotSaved:
-                store = None
+                days, records = {}, {}
+            except ValueError as exc:
+                raise ToolError(str(exc)) from exc
             for rec in result["recordings"]:
-                known = store.get(rec["id"]) if store else None
+                entry = days.get(rec["id"], {})
+                if entry.get("day_start"):
+                    rec.update(day_start=entry["day_start"], day_changes=entry["changes"])
+                if entry.get("warning"):
+                    rec["day_warning"] = entry["warning"]
+                known = trackmap.RecordingStore.probed(records.get(rec["id"]))
                 if known and known["path"] == rec.get("path"):
                     rec["track_map"] = known["track_map"]
         return compact(result)
+
+    async def series_context():
+        state = await bridge_call("get_editor_state")
+        comp = await companion(state)
+        recs = await all_recordings()
+        timeline = await whole_timeline()
+        if state["revision"] != timeline["revision"] or comp != await companion():
+            raise ToolError("Project hoặc timeline đã đổi, đọc lại trước khi tính ngày.")
+        days = series.read_days(comp, recs, timeline["fps"])
+        return comp, recs, timeline, days
+
+    @tool(PROJECT_DATA)
+    async def set_recording_day(
+        recording: str, day_start: Annotated[int, Field(strict=True, ge=1, le=999999)] | None,
+        changes: list[dict] | None = None,
+    ) -> str:
+        """Thay toàn bộ lịch ngày của bản ghi sau khi đã xác nhận. day_start ở frame 0, changes là các
+        {start_f,day} theo frame nguồn ở fps project. day_start=null xoá lịch. Không sửa video hay timeline."""
+        state = await bridge_call("get_editor_state")
+        comp = await companion(state)
+        rec = await find_recording(recording)
+        if rec.get("ready") is False or comp != await companion():
+            raise ToolError("Bản ghi chưa sẵn sàng hoặc project vừa đổi. Đọc lại list_recordings.")
+        try:
+            return compact(series.set_days(comp, rec, state["profile"]["fps"], day_start, changes))
+        except (ValueError, OSError) as e:
+            raise ToolError(str(e)) from e
+
+    @read_tool
+    async def get_days(main_track: str = "V1", outline_from: Literal["none", "source", "timeline"] = "none",
+                       planned_hours: Annotated[float, Field(ge=0, le=1000)] = 0) -> str:
+        """Lịch ngày theo bản ghi và các khoảng trên track chính. Tuỳ chọn đề xuất dàn ý từ nguồn hoặc timeline
+        (chưa lưu). Dung lượng trống ổ project và ước lượng 15–25 GB/giờ cho số giờ dự tính quay thêm."""
+        try:
+            comp, recs, timeline, days = await series_context()
+            spans = series.timeline_days(timeline, days, main_track)
+            out = dict(recordings=days, spans=spans, revision=timeline["revision"], fps=timeline["fps"],
+                       storage=await asyncio.to_thread(series_edit.storage, comp, recs, planned_hours))
+            if outline_from != "none":
+                selected = list(series_edit.source_spans(recs, days)) if outline_from == "source" else spans
+                segments = chapters.propose_outline(selected, timeline["fps"])
+                if len(segments) > 200:
+                    raise ValueError("Dàn ý vượt 200 đoạn. Chia thành các tập ngắn hơn.")
+                out["draft"] = dict(version=1, title="100 ngày Minecraft", game="minecraft-create", segments=segments)
+            return compact(out)
+        except (ValueError, OSError) as e:
+            raise ToolError(str(e)) from e
+
+    async def chapter_snapshot(main_track: str) -> dict:
+        comp, _, timeline, days = await series_context()
+        spans = series.timeline_days(timeline, days, main_track)
+        result = chapters.export_chapters(timeline, outline_file.load(comp), spans)
+        return result | {"revision": timeline["revision"]}
+
+    @read_tool
+    async def export_chapters(main_track: str = "V1") -> str:
+        """Tạo văn bản chương YouTube từ guide, sự kiện đã duyệt và ngày trên timeline. Kiểm ready và warnings.
+        Không ghi file, không xuất video hay đăng lên mạng."""
+        try:
+            return compact(await chapter_snapshot(main_track))
+        except (ValueError, OSError, outline_file.OutlineError) as e:
+            raise ToolError(str(e)) from e
+
+    @tool(ADDITIVE)
+    async def scan_day_hud(recording: str,
+                           frames: Annotated[list[Annotated[int, Field(ge=0, strict=True)]], Field(min_length=1, max_length=120)],
+                           rect: list[float] | None = None) -> str:
+        """OCR cục bộ vùng F3 ở các frame nguồn chỉ định (fps project), rect=[x,y,w,h] chuẩn hoá.
+        Đọc samples qua get_job rồi kiểm lại bằng get_source_frames. Không tự ghi ngày hoặc suy mốc chuyển."""
+        comp = await companion()
+        if importlib.util.find_spec("rapidocr_onnxruntime") is None:
+            raise ToolError("Thiếu RapidOCR. Cài extra moments hoặc xác nhận thủ công bằng get_source_frames.")
+        path, file_hash, _ = await recording_video(recording)
+        state = await bridge_call("get_editor_state")
+        if comp != await companion(state):
+            raise ToolError("Project vừa đổi, kiểm lại bản ghi.")
+        try:
+            params = present(recording=recording, path=path.as_posix(), hash=file_hash, companion=comp.as_posix(),
+                             fps=state["profile"]["fps"], frames=frames,
+                             rect=series_edit.rect(rect) if rect is not None else None)
+        except ValueError as e:
+            raise ToolError(str(e)) from e
+        job = jobs.submit("scan_day_hud", params)
+        return compact({"job_id": job["id"], "status": job["status"]})
 
     @read_tool
     async def list_povs() -> str:
@@ -820,6 +927,15 @@ def build_server(bridge: BridgeClient | None = None) -> MCPServer:
         """Danh mục op sửa timeline và schema tham số (kiểu, bắt buộc, khoảng, mặc định). Đọc trước lần sửa đầu."""
         result = await bridge_call("list_operations")
         for spec in result.get("ops", []):
+            if spec["type"] in series_edit.TYPES:
+                params = spec["params"]
+                params["main_track"] = {"type": "track", "default": "V1", "required": False}
+                params["game"] = {"type": "string", "required": False, "description": "Preset bảo vệ HUD"}
+                if spec["type"] == "day_counter":
+                    params.pop("day", None)
+                    for key in ("start_f", "end_f", "style"):
+                        params[key]["required"] = False
+                    params["style"].pop("default", None)
             if spec["type"] in ("pov_placeholder", "pov_switch"):
                 for key in ("color", "source", "in_f"):
                     spec["params"].pop(key, None)
@@ -839,12 +955,18 @@ def build_server(bridge: BridgeClient | None = None) -> MCPServer:
         except (pov.PovError, OSError, ToolError) as e:
             result.setdefault("warnings", []).append({"code": "pov_save_failed", "message": str(e)})
 
+    class SeriesError(ToolError):
+        pass
+
     @tool(READ_ONLY, OPS_SUMMARY)
     async def validate_operations(ops: OpList) -> str:
         """Kiểm một đợt op với timeline hiện tại, không đổi gì: ok, errors, warnings.
         Lỗi điểm cắt bản ghi có op_index, field, code, message và suggest_f nếu tìm được mép gợi ý.
         Op đứng sau một op làm đổi timeline chỉ được kiểm gần đúng (apply kiểm lại đúng lúc)."""
-        ops, snapped, cuts = await enrich_ops(ops)
+        try:
+            ops, snapped, cuts = await enrich_ops(ops)
+        except SeriesError as exc:
+            return compact({"ok": False, "errors": [{"code": "series", "message": str(exc)}], "warnings": []})
         result = await bridge_call("validate_operations", {"ops": ops})
         return compact(merge_validation(result, cuts) | ({"snapped": snapped} if snapped else {}))
 
@@ -1164,12 +1286,12 @@ def build_server(bridge: BridgeClient | None = None) -> MCPServer:
             raise ToolError("end_f phải lớn hơn start_f.")
         state = await bridge_call("get_editor_state")
         comp = await companion(state)
-        store = trackmap.RecordingStore(comp)
+        records = trackmap.RecordingStore(comp).raw()
         recs = [await find_recording(recording)] if recording is not None else await all_recordings()
         loaded = {}
         for rec in recs:
             rec_id = rec["id"]
-            info = store.get(rec_id)
+            info = trackmap.RecordingStore.probed(records.get(rec_id))
             if info and Path(info["path"]) == Path(rec.get("path") or ""):
                 data = moments.load(comp, info["file_hash"])
                 if data is not None:
@@ -1206,6 +1328,7 @@ def build_server(bridge: BridgeClient | None = None) -> MCPServer:
                     candidates.append((item, rec_id, place, event))
         candidates.sort(key=lambda candidate: (-candidate[0]["score"], candidate[0]["f"]))
 
+        days = series.read_days(comp, recs, fps)
         words_by_placement = {}
         transcripts = {}
         page = []
@@ -1226,6 +1349,9 @@ def build_server(bridge: BridgeClient | None = None) -> MCPServer:
             said = moments.nearby_speech(words_by_placement[key], event, fps_value, place)
             if said:
                 item["said"] = said
+            source_f = item["f"] if place is None else item["f"] - place.start_f + place.src_in_f
+            if (day := series.day_at(days[rec_id], source_f)) is not None:
+                item["day"] = day
             page.append(item)
 
         more = offset + limit < len(candidates)
@@ -1472,10 +1598,21 @@ def build_server(bridge: BridgeClient | None = None) -> MCPServer:
                     and os.path.normcase((job.get("params") or {}).get("output", "")) == os.path.normcase(out.as_posix())):
                 return compact({"job_id": job["id"], "status": job["status"], "stage": job.get("stage"),
                                 "already_running": True, "next": "get_job(job_id, wait_s=50)"})
+        # Chỉ ghép chương cho bản xuất trọn timeline. Việc tính chương không được chặn xuất video.
+        extra = {}
+        if lo == 0 and hi == duration and state["project"].get("companion_dir"):
+            try:
+                stored = trackmap.RecordingStore(await companion(state)).raw()
+                if any(r.get("days") or r.get("day_start") for r in stored.values() if isinstance(r, dict)):
+                    snapshot = await chapter_snapshot("V1")
+                    if snapshot["revision"] == state["revision"]:
+                        extra["chapters"] = snapshot
+            except (ValueError, OSError, ToolError):
+                extra["chapter_warning"] = "Không tính được chương, kiểm lại bằng export_chapters."
         confirm = await bridge_call("request_confirmation", {
             "kind": "export", "output": out.as_posix(), "start_f": lo, "end_f": hi, "preset": preset,
             "encoder": encoder, "overwrite": overwrite})
-        job = jobs.submit("export", {
+        job = jobs.submit("export", {**extra,
             "confirm_id": confirm["confirm_id"], "output": out.as_posix(), "start_f": lo, "end_f": hi, "preset": preset,
             "encoder": encoder, "overwrite": overwrite, "originals": originals, "profile": state["profile"],
             "sources": sources, "project": state["project"].get("path"), "sequence": state["sequence"]["uuid"]})

@@ -13,6 +13,7 @@
 #include "lib/audio/audioStreamInfo.h"
 #include "opregistry.h"
 #include "timelineaccess.h"
+#include "titleclip.h"
 
 #include <QDomDocument>
 #include <QRegularExpression>
@@ -858,6 +859,41 @@ bool checkParamValue(const ParamSpec &spec, const QJsonValue &value, QString &me
     return true;
 }
 
+TitleClip::CalloutKind calloutKind(const Op &op)
+{
+    return op.string(QStringLiteral("kind")) == QLatin1String("arrow") ? TitleClip::CalloutKind::Arrow : TitleClip::CalloutKind::Frame;
+}
+
+QRectF calloutRect(const Op &op)
+{
+    const QJsonArray rect = op.params.value(QLatin1String("rect")).toArray();
+    return {rect.at(0).toDouble(), rect.at(1).toDouble(), rect.at(2).toDouble(), rect.at(3).toDouble()};
+}
+
+/** callout rect: four finite fractions of the frame; label: one line. */
+void checkCalloutParams(const Op &op, QList<OpIssue> &errors)
+{
+    const QJsonValue value = op.params.value(QLatin1String("rect"));
+    if (value.isArray() && value.toArray().size() == 4) {
+        const QJsonArray rect = value.toArray();
+        bool numbers = true;
+        for (const QJsonValue &v : rect) {
+            numbers = numbers && v.isDouble() && std::isfinite(v.toDouble()) && v.toDouble() >= 0 && v.toDouble() <= 1;
+        }
+        if (!numbers) {
+            errors << issue(op, QStringLiteral("rect"), QStringLiteral("rect must be [x, y, w, h], each a number 0..1 (fractions of the frame, not pixels)"));
+        } else if (rect.at(2).toDouble() <= 0 || rect.at(3).toDouble() <= 0) {
+            errors << issue(op, QStringLiteral("rect"), QStringLiteral("rect width and height must be greater than 0"));
+        } else if (rect.at(0).toDouble() + rect.at(2).toDouble() > 1 + 1e-9 || rect.at(1).toDouble() + rect.at(3).toDouble() > 1 + 1e-9) {
+            errors << issue(op, QStringLiteral("rect"), QStringLiteral("rect must stay inside the frame: x + w <= 1 and y + h <= 1"));
+        }
+    }
+    const QString text = op.string(QStringLiteral("text"));
+    if (text.contains(QLatin1Char('\n')) || text.contains(QLatin1Char('\r'))) {
+        errors << issue(op, QStringLiteral("text"), QStringLiteral("callout text must be one line"));
+    }
+}
+
 /** start < end style constraints between two params of one op. */
 void checkOrder(const Op &op, const QString &first, const QString &second, QList<OpIssue> &errors)
 {
@@ -964,6 +1000,9 @@ QList<Op> parse(const QJsonValue &ops, QList<OpIssue> &errors, QList<OpIssue> &w
         if (op.type == QLatin1String("add_subtitles") && op.params.value(QLatin1String("items")).isArray()) {
             checkItems(op, errors);
         }
+        if (op.type == QLatin1String("callout")) {
+            checkCalloutParams(op, errors);
+        }
         parsed << op;
     }
     return parsed;
@@ -990,8 +1029,22 @@ bool checkState(const std::shared_ptr<TimelineItemModel> &timeline, Op &op, OpIs
     if (op.type == QLatin1String("add_music")) {
         return checkMusic(timeline, op, error, warnings);
     }
-    if (op.type == QLatin1String("title_card") || op.type == QLatin1String("caption")) {
+    if (op.type == QLatin1String("title_card") || op.type == QLatin1String("caption") || op.type == QLatin1String("day_counter")) {
         return checkText(timeline, op, error, warnings);
+    }
+    if (op.type == QLatin1String("callout")) {
+        if (!checkText(timeline, op, error, warnings)) {
+            return false;
+        }
+        // Dry run of the drawing: reports a rectangle too small for the project size or a label that overflows
+        QString message;
+        const QString xml = TitleClip::calloutXml(calloutKind(op), calloutRect(op), op.string(QStringLiteral("point")), op.string(QStringLiteral("text")),
+                                                  pCore->getCurrentFrameSize(), 1, message);
+        if (xml.isEmpty()) {
+            error = issue(op, message.startsWith(QLatin1String("text")) ? QStringLiteral("text") : QStringLiteral("rect"), message);
+            return false;
+        }
+        return true;
     }
     if (op.type == QLatin1String("pov_placeholder") || op.type == QLatin1String("pov_switch")) {
         return checkPov(timeline, op, error);

@@ -20,6 +20,7 @@
 #include <QLocale>
 #include <QPoint>
 #include <QPointF>
+#include <QRectF>
 #include <QSize>
 #include <QVector>
 #include <climits>
@@ -372,6 +373,63 @@ bool caption(const std::shared_ptr<TimelineItemModel> &timeline, const Op &op, F
     return addText(timeline, op, style, text, undo, redo, outcome, op.string(QStringLiteral("color")));
 }
 
+/** A prepared title document as a new bin clip placed over [start_f, end_f) on op.track. */
+bool placeTitle(const std::shared_ptr<TimelineItemModel> &timeline, const Op &op, const QString &xml, const QString &name, const QString &field, Fun &undo,
+                Fun &redo, OpOutcome &outcome)
+{
+    const int start = op.frame(QStringLiteral("start_f"));
+    const int duration = op.frame(QStringLiteral("end_f")) - start;
+    QString binId;
+    if (!step(undo, redo, [&](Fun &u, Fun &r) { return TitleClip::addToBin(xml, duration, name, binId, u, r); })) {
+        return fail(outcome, field, QStringLiteral("Kdenlive could not create the title clip"));
+    }
+    int clip = -1;
+    if (!placeClip(timeline, binId, 0, duration, PlaylistState::VideoOnly, -1, op.track, start, undo, redo, clip)) {
+        return fail(outcome, QStringLiteral("start_f"), QStringLiteral("Kdenlive could not place the title on %1").arg(timeline->getTrackTagById(op.track)));
+    }
+    outcome.created << clip;
+    return true;
+}
+
+bool dayCounter(const std::shared_ptr<TimelineItemModel> &timeline, const Op &op, Fun &undo, Fun &redo, OpOutcome &outcome)
+{
+    const QString styleName = op.string(QStringLiteral("style"));
+    const TitleClip::Corner corner = styleName == QLatin1String("top_right")      ? TitleClip::Corner::TopRight
+                                     : styleName == QLatin1String("bottom_left")  ? TitleClip::Corner::BottomLeft
+                                     : styleName == QLatin1String("bottom_right") ? TitleClip::Corner::BottomRight
+                                                                                  : TitleClip::Corner::TopLeft;
+    const int day = op.frame(QStringLiteral("day"));
+    const int duration = op.frame(QStringLiteral("end_f")) - op.frame(QStringLiteral("start_f"));
+    const QString xml = TitleClip::dayCounterXml(day, corner, pCore->getCurrentFrameSize(), duration);
+    if (xml.isEmpty()) {
+        return fail(outcome, QStringLiteral("day"), QStringLiteral("the project has no frame size"));
+    }
+    return placeTitle(timeline, op, xml, QStringLiteral("DAY %1").arg(day), QStringLiteral("day"), undo, redo, outcome);
+}
+
+bool callout(const std::shared_ptr<TimelineItemModel> &timeline, const Op &op, Fun &undo, Fun &redo, OpOutcome &outcome)
+{
+    const bool arrow = op.string(QStringLiteral("kind")) == QLatin1String("arrow");
+    const QJsonArray values = op.params.value(QLatin1String("rect")).toArray();
+    const QRectF rect(values.at(0).toDouble(), values.at(1).toDouble(), values.at(2).toDouble(), values.at(3).toDouble());
+    const QString text = op.string(QStringLiteral("text"));
+    const int duration = op.frame(QStringLiteral("end_f")) - op.frame(QStringLiteral("start_f"));
+    QString message;
+    const QString xml = TitleClip::calloutXml(arrow ? TitleClip::CalloutKind::Arrow : TitleClip::CalloutKind::Frame, rect, op.string(QStringLiteral("point")),
+                                              text, pCore->getCurrentFrameSize(), duration, message);
+    if (xml.isEmpty()) {
+        return fail(outcome, message.startsWith(QLatin1String("text")) ? QStringLiteral("text") : QStringLiteral("rect"), message);
+    }
+    QString name = arrow ? QStringLiteral("Mũi tên") : QStringLiteral("Khung");
+    if (!text.simplified().isEmpty()) {
+        name += QStringLiteral(": ") + text.simplified();
+    }
+    if (name.size() > TitleNameLength) {
+        name = name.left(TitleNameLength - 1) + QStringLiteral("…");
+    }
+    return placeTitle(timeline, op, xml, name, QStringLiteral("rect"), undo, redo, outcome);
+}
+
 bool addTransform(const std::shared_ptr<TimelineItemModel> &timeline, int cid, Mlt::Properties &keys, Fun &undo, Fun &redo)
 {
     // Kdenlive's Transform effect (data/effects/qtblend.xml), added the way pasted effects are (like add_music's Volume)
@@ -712,7 +770,8 @@ OpFn find(const QString &type)
                                           {QStringLiteral("title_card"), titleCard}, {QStringLiteral("caption"), caption},
                                           {QStringLiteral("pov_placeholder"), addPov}, {QStringLiteral("pov_switch"), addPov},
                                           {QStringLiteral("add_subtitles"), addSubtitles}, {QStringLiteral("clear_subtitles"), clearSubtitles},
-                                          {QStringLiteral("zoom"), zoom}, {QStringLiteral("visual_preset"), visualPreset}};
+                                          {QStringLiteral("zoom"), zoom}, {QStringLiteral("visual_preset"), visualPreset},
+                                          {QStringLiteral("day_counter"), dayCounter}, {QStringLiteral("callout"), callout}};
     return ops.value(type, nullptr);
 }
 

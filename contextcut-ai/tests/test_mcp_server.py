@@ -35,11 +35,11 @@ def text_of(result) -> str:
     return result.content[0].text
 
 
-READ_TOOLS = {"get_editor_state", "get_timeline", "list_recordings", "list_sources", "get_guide", "list_operations",
+READ_TOOLS = {"get_days", "export_chapters", "get_editor_state", "get_timeline", "list_recordings", "list_sources", "get_guide", "list_operations",
               "validate_operations", "get_job", "get_transcript", "get_source_frames", "get_contact_sheet",
               "render_frames", "get_viewer_frame", "get_outline", "find_moments", "list_assets", "list_povs",
               "get_batch_status"}
-EDIT_TOOLS = {"apply_operations", "undo_batch", "add_markers", "import_media", "set_track_map", "cancel_job", "transcribe",
+EDIT_TOOLS = {"scan_day_hud", "set_recording_day", "apply_operations", "undo_batch", "add_markers", "import_media", "set_track_map", "cancel_job", "transcribe",
               "add_subtitles", "export", "open_project", "save_outline", "analyze_moments", "detect_beats", "beat_montage",
               "register_pov", "sync_pov"}
 
@@ -1044,9 +1044,13 @@ async def test_find_moments_filters_paging_and_speech(mcp, moment_data):
 
 
 async def test_find_moments_timeline_clips_ranges_and_speech(mcp, moment_data):
+    saved = await mcp.call_tool("set_recording_day", {"recording": "4", "day_start": 2,
+                                                     "changes": [{"start_f": 300, "day": 3}]})
+    assert not saved.is_error
     result = json.loads(text_of(await mcp.call_tool("find_moments", {"recording": "4", "on": "timeline"})))
     assert result["total"] == 2
     death, reaction = result["items"]
+    assert (death["day"], reaction["day"]) == (3, 2)
     assert (death["f"], death["start_f"], death["end_f"], death["said"]) == (180, 165, 240, "Ủa alo? Nghe nè.")
     assert (reaction["f"], reaction["start_f"], reaction["end_f"]) == (0, 0, 42)
     ranged = json.loads(text_of(await mcp.call_tool("find_moments", {"on": "timeline", "start_f": 42, "end_f": 166})))

@@ -22,7 +22,7 @@ def test_bundled_presets(tmp_path, monkeypatch):
     assert (hud.detector.every_s, hud.detector.min_duration_s) == (2, 60)
     assert preset_dir(preset) == paths.REPO / "contextcut-ai" / "presets" / "games"
     minecraft = load_preset("Minecraft")
-    assert (minecraft.id, minecraft.version, minecraft.scan.scene_cut_min) == ("minecraft-create", 2, 0.6)
+    assert (minecraft.id, minecraft.version, minecraft.scan.scene_cut_min) == ("minecraft-create", 3, 0.6)
     text, color = minecraft.events
     assert text.detector.every_s == 1
     assert text.detector.keywords == ["YOU DIED", "RESPAWN", "TITLE SCREEN", "SLAIN BY"]

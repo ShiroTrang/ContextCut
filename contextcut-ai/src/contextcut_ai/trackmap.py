@@ -84,9 +84,13 @@ class RecordingStore:
         os.replace(tmp, self.file)
 
     def get(self, rec_id: str) -> dict[str, Any] | None:
-        rec = self._load()["recordings"].get(rec_id)
-        if rec is not None:
-            rec.setdefault("game", None)
+        return self.probed(self.raw().get(rec_id))
+
+    @staticmethod
+    def probed(rec: dict[str, Any] | None) -> dict[str, Any] | None:
+        if not isinstance(rec, dict) or "file_hash" not in rec or "track_map" not in rec:
+            return None  # Có thể chỉ mới khai ngày, chưa probe stream.
+        rec.setdefault("game", None)
         return rec
 
     def ensure(self, rec_id: str, path: str | Path) -> dict[str, Any]:
@@ -95,16 +99,48 @@ class RecordingStore:
         st = p.stat()
         data = self._load()
         rec = data["recordings"].get(rec_id)
-        if rec and rec["path"] == p.as_posix() and rec["size"] == st.st_size and rec["mtime"] == int(st.st_mtime):
+        if (rec and rec.get("path") == p.as_posix() and rec.get("size") == st.st_size
+                and rec.get("mtime") == int(st.st_mtime) and "streams" in rec):
             rec.setdefault("game", None)
             return rec
+        # ContextCut P7: ngày trong game giữ qua lần probe lại; khối `days` mang đường dẫn/hash riêng nên
+        # series.read_days tự bỏ qua kèm cảnh báo khi file đã đổi.
+        kept = {k: rec[k] for k in ("days", "day_start") if rec and k in rec}
         probed = media.probe(p)
         rec = {"path": p.as_posix(), "size": st.st_size, "mtime": int(st.st_mtime), "file_hash": media.fast_hash(p),
                "duration_s": probed.duration_s,
                "streams": [{"index": s.index, "title": s.title, "channels": s.channels, "sample_rate": s.sample_rate}
                            for s in probed.streams],
-               "track_map": default_map(probed.streams), "game": None}
+               "track_map": default_map(probed.streams), "game": None, **kept}
         data["recordings"][rec_id] = rec
+        self._save(data)
+        return rec
+
+    def raw(self) -> dict[str, Any]:
+        """Toàn bộ `recordings` (chỉ đọc, không ghi). JSON hỏng → ValueError."""
+        try:
+            data = self._load()
+        except (OSError, json.JSONDecodeError) as exc:
+            raise ValueError(f"không đọc được {self.file}: {exc}") from exc
+        recs = data.get("recordings") if isinstance(data, dict) else None
+        if not isinstance(recs, dict):
+            raise ValueError(f"{self.file} không có mục recordings hợp lệ")
+        return recs
+
+    def set_days(self, rec_id: str, path: str, block: dict[str, Any] | None) -> dict[str, Any]:
+        """Ghi (hoặc xoá khi `block` là None) khối `days`; giữ mọi trường khác. Bản ghi chưa có → tạo mục tối thiểu."""
+        data = self._load()
+        recs = data.setdefault("recordings", {})
+        rec = recs.get(rec_id)
+        if rec is None:
+            if block is None:
+                return {}
+            rec = recs[rec_id] = {"path": path, "game": None}
+        rec.pop("day_start", None)  # dạng cũ: chuyển hẳn vào `days`
+        if block is None:
+            rec.pop("days", None)
+        else:
+            rec["days"] = block
         self._save(data)
         return rec
 

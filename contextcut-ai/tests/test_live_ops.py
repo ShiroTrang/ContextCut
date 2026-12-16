@@ -21,7 +21,7 @@ from contextcut_ai.errors import BridgeUnavailable, RpcError
 pytestmark = [pytest.mark.anyio, pytest.mark.live]
 
 OPS = {"cut_range", "split", "trim", "move", "insert_clip", "add_music", "title_card", "caption", "add_subtitles", "zoom",
-       "clear_subtitles", "pov_placeholder", "pov_switch", "visual_preset"}
+       "clear_subtitles", "pov_placeholder", "pov_switch", "visual_preset", "day_counter", "callout"}
 
 
 @pytest.fixture

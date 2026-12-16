@@ -305,6 +305,16 @@ def _bridge_wait_and_scene(confirm_id: str, originals: bool, report: Callable[..
     return asyncio.run(main())
 
 
+def _chapter_result(params: dict, scene: dict) -> dict:
+    snapshot = params.get("chapters")
+    if snapshot is None:
+        return {k: params[k] for k in ("chapter_warning",) if k in params}
+    if (scene.get("revision") is None or snapshot["revision"] != scene["revision"]
+            or snapshot["duration_f"] != scene["duration_f"]):
+        return {"chapter_warning": "Timeline đã đổi khi chờ xuất. Kiểm lại bằng export_chapters."}
+    return {"chapters": snapshot}
+
+
 def run(params: dict[str, Any], report: Callable[..., None]) -> dict[str, Any]:
     """Job `export`. params: `confirm_id, output, start_f, end_f, preset, encoder, overwrite, originals, profile,
     sources, project, sequence` (project = đường dẫn .kdenlive hoặc null, sequence = uuid lúc hỏi)."""
@@ -374,7 +384,7 @@ def run(params: dict[str, Any], report: Callable[..., None]) -> dict[str, Any]:
         raise
     finally:
         shutil.rmtree(work, ignore_errors=True)
-    return {"output": output.as_posix(), "ok": checks["ok"], "checks": checks["checks"], "encoder": used,
+    return {**_chapter_result(params, scene), "output": output.as_posix(), "ok": checks["ok"], "checks": checks["checks"], "encoder": used,
             "fallback_reason": fallback_reason, "range": [start_f, end_f], "frames": frames,
             "encode_s": round(encode_s, 1), "realtime_x": round(frames / float(fps) / encode_s, 2) if encode_s else None,
             "size_mb": checks["size_mb"], "video": checks["video"], "audio": checks["audio"],

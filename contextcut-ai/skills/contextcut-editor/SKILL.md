@@ -401,6 +401,8 @@ Client không hiện ảnh thì mở file theo đường dẫn trong phần ch�
 | `detect_beats` | Dò phách (job nền, cache theo file nhạc) | **bây giờ** |
 | `beat_montage` | Xếp khoảnh khắc lên phách, cắt đúng phách ±1 frame; `preview` trước, áp dụng một bước undo | **bây giờ** |
 | `register_pov`, `list_povs`, `sync_pov` | Khai báo góc quay và đồng bộ hai file nguồn bằng âm thanh hoặc cặp mốc tay | **bây giờ** |
+| `scan_day_hud`, `set_recording_day`, `get_days` | Đọc HUD theo yêu cầu, khai lịch ngày, kiểm khoảng cắt, dàn ý và dung lượng. Xem `styles/series` | **bây giờ** |
+| `export_chapters` | Lấy văn bản chương của timeline hiện tại để dán vào mô tả YouTube | **bây giờ** |
 
 ## Topic khác
 
@@ -410,6 +412,7 @@ Client không hiện ảnh thì mở file theo đường dẫn trong phần ch�
 - styles/gaming: Phong cách gaming (funny moments). Funny moments nhiều người chơi kiểu nhóm CKG (HK15, Sangtraan): bố cục, phụ đề câu đắt, meme, thay facecam, nhịp, Minecraft.
 - styles/vlog: Phong cách vlog. Vlog kể chuyện theo lời thoại, giữ mạch và câu trọn vẹn, hiệu ứng hình và SFX rất tiết chế.
 - styles/montage: Phong cách montage. Montage theo phách với cú cắt có động cơ, tiếng hét và phản ứng thật, preset hình nhấn đúng phách và tiết chế.
+- styles/series: Series 100 ngày. Xác nhận ngày theo bản ghi, dựng DAY N, đánh dấu sự kiện và chuẩn bị chương YouTube.
 - patterns/irony-cut: Cú cắt mỉa (irony cut). Giữ trọn câu tự tin rồi cắt thẳng sang cảnh chứng minh điều ngược lại.
 - patterns/meanwhile: Hai mạch song song ("Trong lúc đó:"). Kể trọn một mạch rồi chuyển sang mạch song song tương phản của người khác, mở bằng thẻ chữ "Trong lúc đó:".
 - patterns/beat-montage: Montage theo phách. Cắt hình theo phách và đặt tiếng hét thật của nhóm để ngắt đúng lúc chuyển cảnh hài.

@@ -80,6 +80,14 @@ QList<OpSpec> buildSpecs()
     presetChoice.values = QStringList{QStringLiteral("freeze_red"), QStringLiteral("freeze_bw"), QStringLiteral("flash"), QStringLiteral("glitch"),
                                       QStringLiteral("shake")};
 
+    const ParamSpec dayNumber{QStringLiteral("day"), ParamType::Int, true, QStringLiteral("Day number shown as \"DAY N\", 1..999999"), 1, 999999};
+    ParamSpec calloutKind{QStringLiteral("kind"), ParamType::Enum, true, QStringLiteral("frame: outline around rect; arrow: arrow inside rect")};
+    calloutKind.values = QStringList{QStringLiteral("frame"), QStringLiteral("arrow")};
+    const ParamSpec calloutRect{QStringLiteral("rect"), ParamType::Items, true,
+                                QStringLiteral("[x, y, w, h] as fractions 0..1 of the frame (not pixels), x + w <= 1, y + h <= 1; at least about "
+                                               "6% of the frame height on each side"),
+                                4, 4};
+
     const ParamSpec pov = text(QStringLiteral("pov"), true, 0, QStringLiteral("Registered POV name"));
     const ParamSpec povColor = text(QStringLiteral("color"), true, 7, QStringLiteral("Registered POV colour #RRGGBB"));
     const ParamSpec povStart = frame(QStringLiteral("start_f"), true, QStringLiteral("First frame on the main timeline"));
@@ -178,6 +186,26 @@ QList<OpSpec> buildSpecs()
                         "created = the piece"),
          {presetChoice, clipId, frame(QStringLiteral("start_f"), true, QStringLiteral("First timeline frame of the preset (inside the clip)")),
           frame(QStringLiteral("end_f"), true, QStringLiteral("Timeline frame after the preset (> start_f, at most the clip end); shake needs 3+ frames")),
+          reason}},
+        {QStringLiteral("day_counter"),
+         QStringLiteral("Series day badge (new title clip in the bin): compact high-contrast \"DAY N\" plate in a corner, at most 24% of the width "
+                        "and 14% of the height, inside a 3% margin; created = the title clip"),
+         {dayNumber, frame(QStringLiteral("start_f"), true, QStringLiteral("Timeline start frame")),
+          frame(QStringLiteral("end_f"), true, QStringLiteral("Timeline end frame, exclusive (> start_f)")), track(QStringLiteral("track"), false, textTrack),
+          choice(QStringLiteral("style"), {QStringLiteral("top_left"), QStringLiteral("top_right"), QStringLiteral("bottom_left"), QStringLiteral("bottom_right")},
+                 QStringLiteral("Corner of the frame")),
+          reason}},
+        {QStringLiteral("callout"),
+         QStringLiteral("Point at something on screen (new title clip in the bin): unfilled highlight frame around rect, or an arrow inside rect whose "
+                        "tip touches the edge or corner named by point, with an optional short label; everything is drawn inside rect; "
+                        "created = the title clip"),
+         {calloutKind, calloutRect, text(QStringLiteral("text"), false, 40, QStringLiteral("Short one-line label drawn inside rect (no new lines)")),
+          choice(QStringLiteral("point"),
+                 {QStringLiteral("down"), QStringLiteral("up"), QStringLiteral("left"), QStringLiteral("right"), QStringLiteral("down_left"),
+                  QStringLiteral("down_right"), QStringLiteral("up_left"), QStringLiteral("up_right")},
+                 QStringLiteral("Arrow only: where the tip points; place rect next to the target on that side")),
+          frame(QStringLiteral("start_f"), true, QStringLiteral("Timeline start frame")),
+          frame(QStringLiteral("end_f"), true, QStringLiteral("Timeline end frame, exclusive (> start_f)")), track(QStringLiteral("track"), false, textTrack),
           reason}},
     };
 }

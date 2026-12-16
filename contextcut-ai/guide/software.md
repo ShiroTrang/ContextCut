@@ -238,3 +238,5 @@ Client không hiện ảnh thì mở file theo đường dẫn trong phần ch�
 | `detect_beats` | Dò phách (job nền, cache theo file nhạc) | **bây giờ** |
 | `beat_montage` | Xếp khoảnh khắc lên phách, cắt đúng phách ±1 frame; `preview` trước, áp dụng một bước undo | **bây giờ** |
 | `register_pov`, `list_povs`, `sync_pov` | Khai báo góc quay và đồng bộ hai file nguồn bằng âm thanh hoặc cặp mốc tay | **bây giờ** |
+| `scan_day_hud`, `set_recording_day`, `get_days` | Đọc HUD theo yêu cầu, khai lịch ngày, kiểm khoảng cắt, dàn ý và dung lượng. Xem `styles/series` | **bây giờ** |
+| `export_chapters` | Lấy văn bản chương của timeline hiện tại để dán vào mô tả YouTube | **bây giờ** |
