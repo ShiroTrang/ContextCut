@@ -41,6 +41,7 @@ Hạn mức khởi đầu (đề xuất, chưa chấm; Nhan chỉnh sau):
 | Meme, ảnh/clip chèn | 1 lần mỗi 60 giây video | không hai meme liền nhau |
 | SFX nhấn | 1 lần mỗi 20 giây | không đè câu thoại quan trọng |
 | Zoom phản ứng | 1 lần mỗi 30 giây | chỉ ở phản ứng thật |
+| Preset hình (`visual_preset`) | 1 lần mỗi 30 giây | chỉ ở phản ứng thật đã nghe hoặc xem, không lặp `flash` liền nhau |
 | Chữ to nhấn mạnh | chỉ câu đắt | không biến mọi câu thành câu đắt |
 
 Khi đề xuất một đoạn, đếm số hiệu ứng mỗi phút; vượt hạn mức thì nói ra và giải thích vì sao (thường chỉ hợp ở cao trào).

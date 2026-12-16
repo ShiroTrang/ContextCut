@@ -14,7 +14,7 @@ ContextCut = bản fork mỏng của Kdenlive 26.08.2 (C++/Qt 6, MLT) + dịch v
 
 ## Giao diện và hiệu năng
 
-- Với công việc giao diện, dùng Claude Opus 5.5 qua Claude Code làm worker. Phác thảo đủ màn hình, thành phần và trạng thái trong [Figma ContextCut](https://www.figma.com/design/R11IZp4gU38PedbRxCq3NF/ContextCut---User-Interface?node-id=20-2) và chờ Nhan duyệt trước khi triển khai. Bản Dễ 28, các trạng thái 29 và Pro đã được duyệt cho P5b.
+- Với công việc giao diện, dùng Claude Opus 5.5 qua Claude Code làm worker. Phác thảo đủ màn hình, thành phần và trạng thái trong [Figma ContextCut](https://www.figma.com/design/R11IZp4gU38PedbRxCq3NF/ContextCut---User-Interface?node-id=20-2) và chờ Nhan duyệt trước khi triển khai. Bản Dễ 28, các trạng thái 29 và Pro đã được duyệt cho P5b. Nhan đã duyệt thêm các màn phụ đề AI 30–59 cho P6b, gồm bảng chọn mô hình 43:2.
 - Giữ phong cách tối giản, nút viên thuốc, ít viền và gradient. Có thể dùng gradient cho dấu hiệu AI. Dùng SVG hoặc ảnh GPT Image cho icon, tránh ký tự mũi tên và gạch ngang dài. Kiểm chữ tiếng Việt, cửa sổ nhỏ và DPI cao.
 - Dùng chung bộ phát, timeline và lịch sử hoàn tác. Không tạo job, tải model hay nhân đôi bộ đệm video chỉ để đổi giao diện. Đo CPU, RAM khi nghỉ và khi phát, số khung xem trước và VRAM khi thay đường xử lý video. Giữ ngân sách VRAM 6 GB và phương án CPU theo spec.
 
@@ -103,5 +103,5 @@ Từ sau P5e, giữ phiên chính làm điều phối. Ưu tiên tạo một phi
 | P3 | Dàn ý, `find_moments`, `detect_beats`, `beat_montage` | **Xong 14/12/2026**. Nhan chấm 4,2/5 cho cú cắt mỉa và 5 pha hù theo Can Can trên Content Warning. Lệch phách tối đa 0,92 frame. Xem `docs/handoff/P3e.md` và `docs/measurements/P3-moments.md`. |
 | P4 | Multi-POV, placeholder, sync | **Xong 15/12/2026**. Nhan duyệt v4 viền vàng. Hai bản OBS Nhan và Quân khớp tự động +10.769 frame ở 60 fps bằng tiếng và 6 lần chuyển cảnh chung, sai tối đa 1 frame. Đã kiểm thay khung chờ, hoàn tác và mở lại. Xem `docs/handoff/P4c.md`. |
 | P5 | Giao diện Dễ, dock Hoạt động AI, zip portable, logo | P5a–d có Hoạt động AI, Dễ/Pro, logo, thiết lập `--setup` và ZIP. Chỉ người dựng bấm Giữ trên dự án thật. Chỉ ghi cấu hình MCP sau khi xem trước và xác nhận từng đích. P5e có RC2 sau phản hồi của Minh (khoảng 13 phút, 4/5). **Đạt mốc thời gian theo báo cáo**, chờ xác nhận tự làm từ ZIP không cần hỏi. Quân là lượt riêng. Chỉ chia sẻ khi có phép. Xem `docs/handoff/P5e.md` và `docs/plans/P5.md`. |
-| P6 | Hiệu ứng, thư viện meme/SFX | **Đang làm**. P6a có tìm kiếm tiếng Việt và rà file, nguồn, giấy phép qua `list_assets`. Tiếp theo là preset hình, phong cách vlog và montage rồi so với P3 v2 (4,5/5). Xem `docs/plans/P6.md` và `docs/handoff/P6a.md`. |
+| P6 | Hiệu ứng, thư viện meme/SFX, phụ đề AI | Đã triển khai P6a–c. RC3 có bốn lựa chọn mô hình, năm preset hình và hướng dẫn vlog, montage. Đã lưu bản B riêng và kiểm mở lại. Chờ Nhan xác nhận Xuất và chấm B cao hơn mốc 4,5/5 của P3 v2. Xem [P6b](docs/handoff/P6b.md) và [P6c](docs/handoff/P6c.md). |
 | P7 | Series "100 ngày" | Chưa |

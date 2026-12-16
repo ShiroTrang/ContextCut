@@ -147,6 +147,7 @@ Hạn mức khởi đầu (đề xuất, chưa chấm; Nhan chỉnh sau):
 | Meme, ảnh/clip chèn | 1 lần mỗi 60 giây video | không hai meme liền nhau |
 | SFX nhấn | 1 lần mỗi 20 giây | không đè câu thoại quan trọng |
 | Zoom phản ứng | 1 lần mỗi 30 giây | chỉ ở phản ứng thật |
+| Preset hình (`visual_preset`) | 1 lần mỗi 30 giây | chỉ ở phản ứng thật đã nghe hoặc xem, không lặp `flash` liền nhau |
 | Chữ to nhấn mạnh | chỉ câu đắt | không biến mọi câu thành câu đắt |
 
 Khi đề xuất một đoạn, đếm số hiệu ứng mỗi phút; vượt hạn mức thì nói ra và giải thích vì sao (thường chỉ hợp ở cao trào).
@@ -268,6 +269,7 @@ Mặc định chỉ dùng POV của Nhan. Chỉ thêm góc quay khi Nhan yêu c�
 | `add_subtitles` | `items` (`[{start_f, end_f, text, speaker?}]`, tối đa 5000), `layer?` | Thêm dòng vào track phụ đề (tạo nếu chưa có); các dòng không chồng nhau và không chồng phụ đề có sẵn. Thường dùng tool `add_subtitles` thay vì tự soạn |
 | `clear_subtitles` | `start_f`, `end_f`, `layer?` | Xoá phụ đề bắt đầu trong khoảng; đặt trước `add_subtitles` cùng đợt để thay một đoạn |
 | `zoom` | `start_f`, `end_f`, `scale?` (1.05…4, mặc định 1.2), `focus_x?`, `focus_y?` (0…1, mặc định 0.5), `ramp_in_f?` (≈ 0,2 s), `ramp_out_f?` (0), `ease?` (`out`, `in`, `linear`, `smooth`), `track?` | Zoom vào khung trong `[start_f, end_f)`: cắt clip hình ở hai mốc, thêm hiệu ứng Transform có keyframe vào mảnh giữa (vào trong `ramp_in_f`, giữ, ra trong `ramp_out_f`; 0 = cắt thẳng). Điểm (`focus_x`, `focus_y`) của khung đứng yên: đặt vào chỗ chuyện xảy ra (0,0 = góc trái trên). Track mặc định: track video trên cùng có clip từ file (bỏ qua title). Khoảng phải nằm trong một clip; clip đã có Transform (zoom trước) thì lỗi |
+| `visual_preset` | `clip_id`, `start_f`, `end_f`, `preset` (`freeze_red`, `freeze_bw`, `flash`, `glitch`, `shake`), `reason` | Hiệu ứng hình trên `[start_f, end_f)` của một clip hình, `end_f` không tính. Op cắt clip và clip tiếng `linked` ở hai mốc, tiếng giữ nguyên, rồi thêm hiệu ứng vào mảnh giữa (`created`). `freeze_red` và `freeze_bw` giữ khung `start_f` kèm phủ đỏ hoặc đen trắng. `flash` là xung sáng tắt dần. `glitch` làm lệch hàng và nhiễu màu. `shake` rung ngắn rồi về khung thường tại `end_f`, cần ít nhất 3 frame. Khoảng phải nằm trong clip, clip phải tốc độ thường và chưa có cùng hiệu ứng (zoom và `shake` cùng dùng Transform). Thiếu plugin thì lỗi `preset … is unavailable` |
 
 - Track nhận id, tag (`V2`) hoặc tên track. Chữ mặc định lên track tên `Chữ`/`Text`/`Title`, không có thì track video trên cùng (có cảnh báo).
 - Chèn và dời chỉ vào chỗ trống: cần chỗ thì `cut_range`/`move` trước, trong cùng đợt.
@@ -283,7 +285,8 @@ Mặc định chỉ dùng POV của Nhan. Chỉ thêm góc quay khi Nhan yêu c�
 
 - `transcribe(recording, tracks?, language="vi", model?, prompt?)` phiên âm theo từng từ các track `transcribe: true` của `track_map` (Mic = Nhan, Discord = "bạn bè"). Chạy nền trong worker riêng: trả `job_id`; `get_job(job_id, wait_s=50)` (chờ tới khi xong, tối đa 55 s mỗi lần gọi) cho `status` (`queued` khi đang chờ GPU vì job khác chạy, `running`, `done`, `failed`, `cancelled`), `stage`, `progress`, `eta_s`. Client đóng giữa chừng thì job vẫn chạy; job hỏng thì gọi lại `transcribe`, phần đã xong được giữ.
 - Kết quả lưu ở `<project>.contextcut/analysis/<hash file>/transcript.json` theo **giây trên bản ghi gốc**; gọi lại với cùng model trả `cached: true` ngay. `force: true` để phiên âm lại. `prompt` là tên riêng/thuật ngữ để nghe đúng chính tả ("Minecraft, creeper, Sang").
-- Model: `parakeet-ctc-vi`, `phowhisper-large`, `large-v3` (mặc định chọn theo số đo, cái nào có trên máy). Máy không có GPU NVIDIA vẫn chạy được (CPU, chậm hơn).
+- Trong **Phụ đề tự động**, mở **Chọn mô hình** để xem yêu cầu và cấu hình máy. Chỉ nút Tải mới tải từ Hugging Face. Có thể đổi thư mục tải và đặt mặc định. `transcribe` dùng lựa chọn đó nếu khả dụng, rồi mới xét các model đã có theo thứ tự `parakeet-ctc-vi`, `phowhisper-large`, `large-v3`, `small`. Hai model đầu chuyên tiếng Việt. Whisper small nhẹ hơn cho máy chỉ có CPU. `device` nhận `auto`, `cpu` hoặc `cuda`. Hỏi trước khi dùng `allow_download=true`.
+- Hộp thoại tạo phụ đề chỉ ghi sau khi lưu dự án, giữ đúng bản ghi, kênh âm thanh và vùng chọn. Mặc định giữ phụ đề hiện có. Trong MCP, truyền rõ `replace=false` để giữ chúng. `speakers` cũng nhận chỉ số stream. `split_on_pause=false` bỏ ngắt ở quãng nghỉ ngắn, vẫn tách ở cuối câu và quãng nghỉ từ 1,5 giây.
 - `get_transcript(recording?, start_f?, end_f?, track?, on, words?, limit, cursor)`: câu `{recording, track, speaker, start_f, end_f, tc, text}`; `tc` là `mm:ss.ff`. Mặc định `on="timeline"`: frame trên timeline đang mở, chỉ lời của đoạn bản ghi đang hiện (đoạn đã cắt không có; câu bị cắt dở có `partial: true`). `on="source"`: frame trên bản ghi gốc (để viết dàn ý theo bản ghi). `low_conf`: từ máy nghe chưa chắc. `words: true`: kèm từng từ `{w, start_f, end_f, p}`.
 - Câu "ảo giác" quen của Whisper trên đoạn im lặng ("Hãy subscribe cho kênh…") đã bị lọc; vẫn có thể sai chữ: không trích nguyên văn một câu `low_conf` làm câu đắt khi chưa hỏi.
 
@@ -377,7 +380,7 @@ Client không hiện ảnh thì mở file theo đường dẫn trong phần ch�
 | `get_guide` | Đọc hướng dẫn này theo topic | **bây giờ** |
 | `list_sources` | Mọi clip trong bin (nhạc, ảnh, title, bản ghi): id làm `source` | **bây giờ** |
 | `list_operations`, `validate_operations` | Danh mục op + schema; kiểm một đợt không đổi gì | **bây giờ** |
-| `apply_operations` | Sửa timeline, mỗi đợt một bước undo nhãn `AI: …`. Có `cut_range`, `split`, `trim`, `move`, `insert_clip`, `add_music`, `title_card`, `caption`, `add_subtitles`, `clear_subtitles`, `zoom`, `pov_placeholder`, `pov_switch` | **bây giờ** |
+| `apply_operations` | Sửa timeline, mỗi đợt một bước undo nhãn `AI: …`. Có `cut_range`, `split`, `trim`, `move`, `insert_clip`, `add_music`, `title_card`, `caption`, `add_subtitles`, `clear_subtitles`, `zoom`, `visual_preset`, `pov_placeholder`, `pov_switch` | **bây giờ** |
 | `add_markers`, `undo_batch` | Thêm marker hoặc hoàn tác đợt còn ở bước undo trên cùng | **bây giờ** |
 | `get_batch_status` | Đọc chi tiết và trạng thái duyệt của đợt trong dock Hoạt động AI | **bây giờ** |
 | `import_media` | Nhập file media (nhạc, SFX, video, ảnh) vào bin | **bây giờ** |
@@ -405,6 +408,8 @@ Client không hiện ảnh thì mở file theo đường dẫn trong phần ch�
 
 - games: Preset game. Tín hiệu của ba game có sẵn và cách thêm preset từ bản ghi.
 - styles/gaming: Phong cách gaming (funny moments). Funny moments nhiều người chơi kiểu nhóm CKG (HK15, Sangtraan): bố cục, phụ đề câu đắt, meme, thay facecam, nhịp, Minecraft.
+- styles/vlog: Phong cách vlog. Vlog kể chuyện theo lời thoại, giữ mạch và câu trọn vẹn, hiệu ứng hình và SFX rất tiết chế.
+- styles/montage: Phong cách montage. Montage theo phách với cú cắt có động cơ, tiếng hét và phản ứng thật, preset hình nhấn đúng phách và tiết chế.
 - patterns/irony-cut: Cú cắt mỉa (irony cut). Giữ trọn câu tự tin rồi cắt thẳng sang cảnh chứng minh điều ngược lại.
 - patterns/meanwhile: Hai mạch song song ("Trong lúc đó:"). Kể trọn một mạch rồi chuyển sang mạch song song tương phản của người khác, mở bằng thẻ chữ "Trong lúc đó:".
 - patterns/beat-montage: Montage theo phách. Cắt hình theo phách và đặt tiếng hét thật của nhóm để ngắt đúng lúc chuyển cảnh hài.

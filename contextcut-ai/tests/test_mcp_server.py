@@ -342,6 +342,15 @@ async def test_get_guide_unknown_topic(mcp):
     assert "patterns/irony-cut" in text_of(result)
 
 
+@pytest.mark.parametrize("style", ["vlog", "montage"])
+async def test_p6_style_discovery(mcp, style):
+    topic = f"styles/{style}"
+    [message] = (await mcp.get_prompt("mo-phien-dung", {"style": style})).messages
+    assert f'get_guide("{topic}")' in message.content.text
+    [resource] = (await mcp.read_resource("contextcut://guide/" + topic)).contents
+    assert resource.text == text_of(await mcp.call_tool("get_guide", {"topic": style})) == guide.find_topic(topic).body
+
+
 async def test_resources_cover_all_topics(mcp):
     resources = {str(r.uri): r for r in (await mcp.list_resources()).resources}
     expected = {f"contextcut://guide/{t.name}" for t in guide.load_topics()} | {"contextcut://guide/index"}

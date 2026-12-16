@@ -14,6 +14,8 @@ REQUIRED = (
     "bin/qt.conf", "plugins/platforms/qwindows.dll", "plugins/imageformats/qwebp.dll",
     "share/mlt/profiles/atsc_1080p_60", "lib/mlt/libmltavformat.dll", "lib/mlt/libmltcore.dll",
     "contextcut-ai/src/contextcut_ai/mcp_server.py", "contextcut-ai/src/contextcut_ai/setup_service.py",
+    "contextcut-ai/src/contextcut_ai/model_manager.py", "contextcut-ai/src/contextcut_ai/subtitle_session.py",
+    "contextcut-ai/guide/styles/montage.md", "contextcut-ai/guide/styles/vlog.md",
     "contextcut-ai/uv.lock", "contextcut-ai/pyproject.toml", "licenses/PACKAGES.txt",
     "licenses/uv/LICENSE-MIT", "licenses/contextcut/BeVietnamPro-OFL.txt",
 )
