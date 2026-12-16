@@ -54,6 +54,7 @@ OPS_SUMMARY = (
     "track=V2,label_track=V3,allow_cut?} giữ tiếng gốc, cần sync_pov và nhập video bạn vào bin; "
     "zoom{start_f,end_f,scale=1.2,focus_x,focus_y (0…1, điểm đứng yên),ramp_in_f?,ramp_out_f=0,ease=out|in|linear|smooth,"
     "track?} zoom vào gameplay trong một clip. "
+    "visual_preset{clip_id,start_f,end_f,preset=freeze_red|freeze_bw|flash|glitch|shake} nhấn hình trong một clip. "
     "Clip có tiếng đi cặp (linked) được cắt/dời cùng. Schema đầy đủ: list_operations."
 )
 
@@ -986,7 +987,8 @@ def build_server(bridge: BridgeClient | None = None) -> MCPServer:
         tracks: Annotated[list[int] | None, Field(description="index stream audio cần phiên âm; bỏ trống = các track "
                                                               "transcribe=true của track_map (Mic, Discord)")] = None,
         language: Annotated[str, Field(min_length=2, max_length=8, description="mã ngôn ngữ, vd. vi, en")] = "vi",
-        model: Annotated[str | None, Field(description="large-v3 | phowhisper-large | parakeet-ctc-vi; bỏ trống = mặc định")] = None,
+        model: Annotated[str | None, Field(description="small | large-v3 | phowhisper-large | parakeet-ctc-vi; mặc định theo máy")] = None,
+        device: Literal["auto", "cpu", "cuda"] = "auto",
         prompt: Annotated[str | None, Field(max_length=500, description="tên riêng/thuật ngữ để nghe đúng chính tả, "
                                                                         "vd. \"Minecraft, creeper, Sang\"")] = None,
         force: Annotated[bool, Field(description="phiên âm lại dù đã có transcript")] = False,
@@ -1014,6 +1016,8 @@ def build_server(bridge: BridgeClient | None = None) -> MCPServer:
         if not chosen:
             raise ToolError("Không có track nào được đánh dấu phiên âm: dùng set_track_map hoặc truyền tracks.")
         model = model or asr.default_model()
+        if not language.isascii() or not language.isalpha():
+            raise ToolError("Mã ngôn ngữ không hợp lệ.")
         if model not in asr.MODELS:
             raise ToolError(f"Model {model!r} không có; chọn một trong: {', '.join(asr.MODELS)}.")
         base = comp / "analysis" / info["file_hash"]
@@ -1047,7 +1051,7 @@ def build_server(bridge: BridgeClient | None = None) -> MCPServer:
                 shutil.rmtree(base / "asr" / f"{t['index']}-{model}-{language}", ignore_errors=True)
         params = {"recording": {"id": recording, "path": info["path"], "file_hash": info["file_hash"]},
                   "companion": Path(comp).as_posix(), "tracks": chosen, "language": language, "model": model,
-                  "prompt": prompt, "allow_download": allow_download}
+                  "prompt": prompt, "allow_download": allow_download, "device": device}
         job = jobs.submit("transcribe", params)
         return compact({"job_id": job["id"], "status": job["status"], "model": model,
                         "tracks": [{"index": t["index"], "role": t["role"], "speaker": t["speaker"]} for t in chosen],
@@ -1239,7 +1243,8 @@ def build_server(bridge: BridgeClient | None = None) -> MCPServer:
         start_f: Annotated[int | None, Field(ge=0, description="đầu khoảng trên timeline; mặc định 0")] = None,
         end_f: Annotated[int | None, Field(ge=1, description="cuối khoảng (không tính); mặc định hết timeline")] = None,
         recording: Annotated[str | None, Field(description="chỉ lời của bản ghi này; mặc định mọi bản ghi có transcript")] = None,
-        speakers: Annotated[list[str] | None, Field(description="chỉ những người nói/track này (tên, role mic|discord)")] = None,
+        speakers: Annotated[list[str | int] | None, Field(description="lọc theo tên, role mic|discord hoặc index stream audio")] = None,
+        split_on_pause: Annotated[bool, Field(description="tách câu ở khoảng nghỉ ngắn")] = True,
         replace: Annotated[bool, Field(description="xoá phụ đề cũ bắt đầu trong khoảng trước khi thêm")] = True,
         preview: Annotated[bool, Field(description="chỉ trả các dòng sẽ thêm, không sửa timeline")] = False,
         max_chars: Annotated[int, Field(ge=20, le=80, description="ký tự tối đa mỗi dòng (design: 32–42)")] = 42,
@@ -1266,6 +1271,7 @@ def build_server(bridge: BridgeClient | None = None) -> MCPServer:
             if words:
                 clipped.append(s | {"words": words})
         lines = captions.build_lines(clipped, fps, max_chars=max_chars, min_chars=min(32, max_chars - 10),
+                                     pause_s=0.5 if split_on_pause else 1.5, seg_gap_s=0.25 if split_on_pause else 1.5,
                                      keep_words=preview)
         for line in lines:
             line["end_f"] = max(line["start_f"] + 1, min(line["end_f"], hi))

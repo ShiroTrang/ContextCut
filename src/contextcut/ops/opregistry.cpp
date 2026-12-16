@@ -75,6 +75,10 @@ QList<OpSpec> buildSpecs()
     focusY.defaultValue = 0.5;
     ParamSpec rampOut = frame(QStringLiteral("ramp_out_f"), false, QStringLiteral("Frames to zoom back out before end_f (default 0 = cut back at end_f)"));
     rampOut.defaultValue = 0;
+    ParamSpec presetChoice{QStringLiteral("preset"), ParamType::Enum, true,
+                           QStringLiteral("freeze_red | freeze_bw | flash | glitch | shake")};
+    presetChoice.values = QStringList{QStringLiteral("freeze_red"), QStringLiteral("freeze_bw"), QStringLiteral("flash"), QStringLiteral("glitch"),
+                                      QStringLiteral("shake")};
 
     const ParamSpec pov = text(QStringLiteral("pov"), true, 0, QStringLiteral("Registered POV name"));
     const ParamSpec povColor = text(QStringLiteral("color"), true, 7, QStringLiteral("Registered POV colour #RRGGBB"));
@@ -166,6 +170,14 @@ QList<OpSpec> buildSpecs()
           track(QStringLiteral("track"), false,
                 QStringLiteral("Video track; default: the top unlocked video track whose clip at start_f comes from a video or image file "
                                "(titles and colours are skipped)")),
+          reason}},
+        {QStringLiteral("visual_preset"),
+         QStringLiteral("Apply a picture preset to [start_f, end_f) of a video clip: cuts the clip (and its linked audio, sound unchanged) there and "
+                        "adds the effects to the piece. freeze_red/freeze_bw hold the frame at start_f with a red or black-and-white tint, flash = "
+                        "bright pulse fading back, glitch = row shifts and colour glitches, shake = short camera shake settling at end_f; "
+                        "created = the piece"),
+         {presetChoice, clipId, frame(QStringLiteral("start_f"), true, QStringLiteral("First timeline frame of the preset (inside the clip)")),
+          frame(QStringLiteral("end_f"), true, QStringLiteral("Timeline frame after the preset (> start_f, at most the clip end); shake needs 3+ frames")),
           reason}},
     };
 }

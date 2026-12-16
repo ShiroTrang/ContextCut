@@ -33,7 +33,8 @@ def default_bridge_file() -> Path:
 
 class BridgeClient:
     def __init__(self, bridge_file: str | Path | None = None, *, connect_timeout: float = 5,
-                 call_timeout: float = 30):
+                 call_timeout: float = 30, expected_pid: int | None = None):
+        self._expected_pid = expected_pid
         self._bridge_file = Path(bridge_file) if bridge_file else None
         self._connect_timeout = connect_timeout
         self._call_timeout = call_timeout
@@ -92,6 +93,8 @@ class BridgeClient:
         path = self.bridge_file
         try:
             info = json.loads(path.read_text(encoding="utf-8-sig"))
+            if self._expected_pid is not None and info.get("pid") != self._expected_pid:
+                raise BridgeUnavailable("Cầu nối thuộc cửa sổ ContextCut khác. Hãy mở lại đúng phiên làm việc.")
             port = int(info["port"])
             token = str(info["token"])
         except FileNotFoundError:

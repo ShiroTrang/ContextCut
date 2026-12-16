@@ -21,7 +21,27 @@ from ..paths import models_dir
 SAMPLE_RATE = 16000
 DEFAULT_MODEL = "large-v3"  # khi không model nào có sẵn (transcribe báo thiếu model kèm dung lượng)
 # Thứ tự ưu tiên theo số đo (docs/measurements/P2a-asr.md): tạm theo bộ bài hát SongMV, chốt lại trên bản ghi của Nhan
-PREFERENCE = ("parakeet-ctc-vi", "phowhisper-large", "large-v3")
+PREFERENCE = ("parakeet-ctc-vi", "phowhisper-large", "large-v3", "small")
+# Tệp faster-whisper cần để nạp một thư mục CTranslate2: thiếu là bản tải dở, chưa coi là sẵn sàng
+CT2_FILES = ("model.bin", "config.json", "tokenizer.json")
+
+
+def _roots() -> tuple[str | None, list[str]]:
+    """(thư mục tải mới hoặc None = cache HuggingFace mặc định, các thư mục tải trước đây). Lỗi đọc → mặc định."""
+    try:
+        from .. import model_manager
+        return model_manager.download_root(), model_manager.search_roots()
+    except Exception:  # noqa: BLE001 — cấu hình hỏng không được chặn việc dùng model đã có
+        return None, []
+
+
+def files_ready(info: "ModelInfo", path: str) -> bool:
+    """Đủ tệp thật để nạp (không chỉ có thư mục snapshot)."""
+    from pathlib import Path
+    p = Path(path)
+    if info.filename:
+        return p.is_file() and p.stat().st_size > 0
+    return all((p / name).is_file() and (p / name).stat().st_size > 0 for name in CT2_FILES)
 
 
 @dataclass
@@ -48,6 +68,8 @@ def join_punctuation(text: str) -> str:
 
 
 def gb(size: float) -> str:
+    if size < 1:
+        return f"{round(size * 1000)} MB"
     return f"{size:.1f}".replace(".", ",") + " GB"
 
 
@@ -73,22 +95,54 @@ class ModelInfo:
     local: str | None = None  # thư mục trong models_dir() (model chuyển tại máy)
     how: str = ""
     lag_s: float = 0.0
+    timestamps: bool = True  # False: bản fine-tune không sinh token timestamp đáng tin (PhoWhisper)
+
+    def local_candidates(self) -> list[Any]:
+        from pathlib import Path
+        download, roots = _roots()
+        dirs = [models_dir()] + [Path(r) for r in ([download] if download else []) + roots]
+        seen, out = set(), []
+        for d in dirs:
+            key = os.path.normcase(str(d / self.local))
+            if key not in seen:
+                seen.add(key)
+                out.append(d / self.local)
+        return out
+
+    def _find_cached(self, hf_hub_download, snapshot_download) -> str:
+        """Ưu tiên thư mục được chọn, kiểm cả cache mặc định và các thư mục cũ."""
+        download, roots = _roots()
+        for root in dict.fromkeys([download, None, *roots]):
+            options: dict[str, Any] = {"local_files_only": True}
+            if root:
+                options["cache_dir"] = root
+            try:
+                path = (hf_hub_download(self.repo, self.filename, **options) if self.filename
+                        else snapshot_download(self.repo, **options))
+            except (OSError, ValueError):  # Cache miss. Try a previously selected directory.
+                continue
+            if files_ready(self, path):
+                return path
+        raise FileNotFoundError(self.repo)
 
     def locate(self, allow_download: bool = False, report: Callable | None = None) -> str:
         if self.local:
-            path = models_dir() / self.local
-            if (path / "model.bin").exists():
-                return str(path)
+            for path in self.local_candidates():
+                if files_ready(self, str(path)):
+                    return str(path)
             raise ModelMissing(self.name, self.size_gb, self.how)
         from huggingface_hub import hf_hub_download, snapshot_download
         from huggingface_hub.errors import LocalEntryNotFoundError
         try:
-            if self.filename:
-                return hf_hub_download(self.repo, self.filename, local_files_only=not allow_download)
             if not allow_download:
-                return snapshot_download(self.repo, local_files_only=True)
+                return self._find_cached(hf_hub_download, snapshot_download)
+            download, _ = _roots()
+            if self.filename:
+                return hf_hub_download(self.repo, self.filename, **({"cache_dir": download} if download else {}))
 
             snapshot_options: dict[str, Any] = {}
+            if download:
+                snapshot_options["cache_dir"] = download
             windows = os.name == "nt"
             if windows:
                 # The Hub first assumes symlinks are supported while it probes the cache.
@@ -129,8 +183,9 @@ class ModelInfo:
 
 MODELS: dict[str, ModelInfo] = {
     "large-v3": ModelInfo("large-v3", "ctranslate2", 3.1, repo="Systran/faster-whisper-large-v3"),
+    "small": ModelInfo("small", "ctranslate2", 0.486, repo="Systran/faster-whisper-small"),
     "phowhisper-large": ModelInfo(
-        "phowhisper-large", "ctranslate2", 3.1, local="phowhisper-large-ct2",
+        "phowhisper-large", "ctranslate2", 3.1, local="phowhisper-large-ct2", timestamps=False,
         how="Chuyển một lần tại máy từ vinai/PhoWhisper-large (6,2 GB trong cache HuggingFace): "
             "uv run --directory contextcut-ai --extra analysis --extra parakeet --with transformers "
             "python tools/convert_phowhisper.py"),
@@ -173,12 +228,12 @@ class FasterWhisperBackend:
         self.name, self.device, self.compute_type = name, device, compute
         # Bản fine-tune (PhoWhisper) không sinh token timestamp đáng tin: giải mã không timestamp, mốc từ vẫn lấy
         # từ alignment heads (DTW)
-        self._without_timestamps = name != "large-v3"
+        self._without_timestamps = not getattr(MODELS.get(name), "timestamps", False)
         self._model = WhisperModel(path, device=device, compute_type=compute)
 
     def transcribe(self, audio: Any, language: str, prompt: str | None) -> list[Segment]:
         segments, _ = self._model.transcribe(
-            audio, language=language, task="transcribe", beam_size=5, word_timestamps=True, vad_filter=True,
+            audio, language=None if language == "auto" else language, task="transcribe", beam_size=5, word_timestamps=True, vad_filter=True,
             condition_on_previous_text=False, initial_prompt=prompt, without_timestamps=self._without_timestamps)
         out = []
         for s in segments:
@@ -267,11 +322,24 @@ def model_available(name: str) -> bool:
     if importlib.util.find_spec(engine) is None:
         return False
     try:
-        MODELS[name].locate(False)
+        path = MODELS[name].locate(False)
     except (ModelMissing, ImportError):
         return False
-    return True
+    return files_ready(MODELS[name], path)
+
+
+def preferred_model() -> str:
+    """Model người dùng chọn trong hộp chọn model ('' = tự động)."""
+    try:
+        from .. import model_manager
+        name = model_manager.load_prefs().get("default", "")
+    except Exception:  # noqa: BLE001
+        return ""
+    return name if name in MODELS else ""
 
 
 def default_model() -> str:
+    chosen = preferred_model()
+    if chosen and model_available(chosen):
+        return chosen
     return next((name for name in PREFERENCE if model_available(name)), DEFAULT_MODEL)

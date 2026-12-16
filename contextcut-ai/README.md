@@ -4,7 +4,15 @@ Tiến trình riêng, nói chuyện với app ContextCut đang mở qua WebSocke
 
 Project uv, Python 3.11, `mcp==2.3.0`. Tài liệu thiết kế: `docs/specs/2026-10-21-contextcut-design.md` §9–10; kế hoạch: `docs/plans/P1.md`.
 
-## Có gì (P1–P4b)
+## Mô hình phụ đề trên máy
+
+Trong chế độ Dễ chọn **Phụ đề tự động**, rồi **Chọn mô hình** hoặc **Đổi mô hình**. Có thể xem máy và tải trước khi lưu dự án. Lưu bằng Ctrl+S trước khi tạo phụ đề. Bảng so sánh cho biết tình trạng thư viện, GPU, VRAM và dung lượng trống tại thư mục tải. Mức phù hợp là ước tính. Chọn CPU khi CUDA không khả dụng.
+
+Chỉ bấm **Tải** khi đồng ý tải từ Hugging Face. Whisper Small khoảng 486 MB, large-v3 3,1 GB. PhoWhisper Large cần bản gốc 6,2 GB và khoảng 3,1 GB cho bản chuyển đổi tại máy. Parakeet CTC Việt 2,6 GB cần NeMo và PyTorch. Thư viện bổ sung không tự cài. **Đặt mặc định** lưu lựa chọn tại `asr_models.json` trong thư mục dữ liệu của ContextCut. Đổi thư mục chỉ áp dụng cho các lượt tải sau.
+
+`model_manager` trả JSON theo dòng, hỗ trợ `status`, `directory <đường dẫn tuyệt đối>`, `download <id>` và `select <id|auto>`. `subtitle_session` xác nhận PID, phiên, sequence, revision và vùng chọn trước khi ghi. Việc tạo phụ đề dùng lại `transcribe` và `add_subtitles`, không tải thêm model. Một lần Ctrl+Z hoàn tác cả đợt.
+
+## Thành phần
 
 | Đường dẫn | Việc |
 | --- | --- |

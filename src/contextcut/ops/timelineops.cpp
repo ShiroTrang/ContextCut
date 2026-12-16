@@ -19,6 +19,7 @@
 #include <QJsonArray>
 #include <QLocale>
 #include <QPoint>
+#include <QPointF>
 #include <QSize>
 #include <QVector>
 #include <climits>
@@ -525,21 +526,132 @@ mlt_keyframe_type easeType(const QString &ease)
     return ease == QLatin1String("smooth") ? mlt_keyframe_smooth_natural : mlt_keyframe_linear;
 }
 
-bool zoom(const std::shared_ptr<TimelineItemModel> &timeline, const Op &op, Fun &undo, Fun &redo, OpOutcome &outcome)
+/** Cuts [start, end) out of the clip at @p start on @p track like split does (linked audio is cut too), so an effect covers that
+    range only; @p cid = the piece, or -1 after a failure (outcome filled). */
+bool cutPiece(const std::shared_ptr<TimelineItemModel> &timeline, int track, int start, int end, Fun &undo, Fun &redo, OpOutcome &outcome, int &cid)
 {
-    const int start = op.frame(QStringLiteral("start_f"));
-    const int end = op.frame(QStringLiteral("end_f"));
-    int cid = timeline->getClipByPosition(op.track, start);
-    // Cut [start, end) out of the clip like split does (linked audio is cut too), so the effect covers the zoom only
+    cid = timeline->getClipByPosition(track, start);
+    if (cid < 0) {
+        return fail(outcome, QStringLiteral("start_f"), QStringLiteral("no clip on %1 at %2").arg(timeline->getTrackTagById(track)).arg(start));
+    }
     if (timeline->getClipPosition(cid) < start) {
         if (!step(undo, redo, [&](Fun &u, Fun &r) { return TimelineFunctions::requestClipCut(timeline, cid, start, u, r); })) {
             return fail(outcome, QStringLiteral("start_f"), QStringLiteral("Kdenlive refused to cut clip %1 at %2").arg(cid).arg(start));
         }
-        cid = timeline->getClipByPosition(op.track, start);
+        cid = timeline->getClipByPosition(track, start);
     }
     if (timeline->getClipPosition(cid) + timeline->getClipPlaytime(cid) > end &&
         !step(undo, redo, [&](Fun &u, Fun &r) { return TimelineFunctions::requestClipCut(timeline, cid, end, u, r); })) {
         return fail(outcome, QStringLiteral("end_f"), QStringLiteral("Kdenlive refused to cut clip %1 at %2").arg(cid).arg(end));
+    }
+    return cid >= 0;
+}
+
+/** <property name=…>value</property> */
+void addProperty(QDomDocument &doc, QDomElement &effect, const QString &name, const QString &value)
+{
+    QDomElement property = doc.createElement(QStringLiteral("property"));
+    property.setAttribute(QStringLiteral("name"), name);
+    property.appendChild(doc.createTextNode(value));
+    effect.appendChild(property);
+}
+
+QString animValue(double value)
+{
+    return QString::number(value, 'g', 6);
+}
+
+/** Shake: a 1.08 Transform with decaying, alternating offsets (never past the overscan, so no edges show), still on the last frame. */
+QString shakeRect(int in, int length, const QSize &frame)
+{
+    constexpr double Scale = 1.08;
+    // Offsets in fractions of the overscan margin, cycling every 2 frames
+    static const QPointF pattern[] = {{0.9, -0.4}, {-0.8, 0.6}, {0.6, 0.8}, {-0.9, -0.5}, {0.4, -0.9}, {-0.5, 0.7}};
+    const mlt_rect still = zoomRect(Scale, 0.5, 0.5, frame);
+    const double marginX = (frame.width() * Scale - frame.width()) / 2;
+    const double marginY = (frame.height() * Scale - frame.height()) / 2;
+    Mlt::Properties keys;
+    const int last = in + length - 1;
+    int k = 0;
+    for (int pos = in; pos < last; pos += 2, ++k) {
+        const double decay = 1.0 - double(pos - in) / double(length);
+        const QPointF p = pattern[k % 6];
+        mlt_rect r = still;
+        r.x += qRound(p.x() * marginX * decay);
+        r.y += qRound(p.y() * marginY * decay);
+        keys.anim_set("rect", r, pos, 0, mlt_keyframe_linear);
+    }
+    keys.anim_set("rect", zoomRect(1, 0.5, 0.5, frame), last, 0, mlt_keyframe_linear);
+    return QString::fromUtf8(keys.get("rect"));
+}
+
+bool visualPreset(const std::shared_ptr<TimelineItemModel> &timeline, const Op &op, Fun &undo, Fun &redo, OpOutcome &outcome)
+{
+    const QString preset = op.string(QStringLiteral("preset"));
+    const int start = op.frame(QStringLiteral("start_f"));
+    const int end = op.frame(QStringLiteral("end_f"));
+    int cid = -1;
+    if (!cutPiece(timeline, op.track, start, end, undo, redo, outcome, cid)) {
+        return false;
+    }
+    // Clip effect positions and keyframes are producer frames: the piece's in point is its first frame on the timeline
+    const int in = timeline->getClipIn(cid);
+    const int last = in + (end - start) - 1;
+    QDomDocument doc;
+    QDomElement effects = doc.createElement(QStringLiteral("effects"));
+    effects.setAttribute(QStringLiteral("parentIn"), in);
+    auto addEffect = [&](const QString &id) {
+        QDomElement effect = doc.createElement(QStringLiteral("effect"));
+        effect.setAttribute(QStringLiteral("id"), id);
+        effects.appendChild(effect);
+        return effect;
+    };
+    if (preset.startsWith(QLatin1String("freeze"))) {
+        // data/effects/freeze.xml: frame is an absolute producer frame (relative="false"); freeze_after holds it for the rest of the piece
+        QDomElement freeze = addEffect(QStringLiteral("freeze"));
+        addProperty(doc, freeze, QStringLiteral("frame"), QString::number(in));
+        addProperty(doc, freeze, QStringLiteral("freeze_before"), QStringLiteral("0"));
+        addProperty(doc, freeze, QStringLiteral("freeze_after"), QStringLiteral("1"));
+        // data/effects/frei0r/frei0r_tint0r.xml: luminance mapped black..colour; amount is MLT 0..1 (animated, so an animation string)
+        const bool red = preset == QLatin1String("freeze_red");
+        QDomElement tint = addEffect(QStringLiteral("frei0r.tint0r"));
+        // Colour is keyframable too. fromXml drops colours without an explicit position.
+        addProperty(doc, tint, QStringLiteral("Map black to"), QString::number(in) + (red ? QStringLiteral("=0x1a0000ff") : QStringLiteral("=0x000000ff")));
+        addProperty(doc, tint, QStringLiteral("Map white to"), QString::number(in) + (red ? QStringLiteral("=0xff3a2eff") : QStringLiteral("=0xffffffff")));
+        addProperty(doc, tint, QStringLiteral("Tint amount"), QStringLiteral("%1=%2").arg(in).arg(animValue(red ? 0.7 : 1.0)));
+    } else if (preset == QLatin1String("flash")) {
+        // data/effects/brightness.xml: level 1 = unchanged; a bright pulse on the first frame fading back to 1 by the last
+        QDomElement flash = addEffect(QStringLiteral("brightness"));
+        const QString pulse = QStringLiteral("%1=%2").arg(in).arg(animValue(2.2));
+        addProperty(doc, flash, QStringLiteral("level"), last > in ? QStringLiteral("%1;%2=1").arg(pulse).arg(last) : pulse);
+    } else if (preset == QLatin1String("glitch")) {
+        // data/effects/frei0r/frei0r_glitch0r.xml: frequency, block height, shift intensity, colour glitching, all MLT 0..1
+        QDomElement glitch = addEffect(QStringLiteral("frei0r.glitch0r"));
+        addProperty(doc, glitch, QStringLiteral("0"), QStringLiteral("%1=0.7").arg(in));
+        addProperty(doc, glitch, QStringLiteral("1"), QStringLiteral("%1=0.08").arg(in));
+        addProperty(doc, glitch, QStringLiteral("2"), QStringLiteral("%1=0.3").arg(in));
+        addProperty(doc, glitch, QStringLiteral("3"), QStringLiteral("%1=0.6").arg(in));
+    } else {
+        // Kdenlive's Transform (data/effects/qtblend.xml), like zoom
+        QDomElement shake = addEffect(QStringLiteral("qtblend"));
+        addProperty(doc, shake, QStringLiteral("rect"), shakeRect(in, end - start, pCore->getCurrentFrameSize()));
+    }
+    doc.appendChild(effects);
+    const auto stack = timeline->getClipEffectStackModel(cid);
+    if (!stack || !step(undo, redo, [&](Fun &u, Fun &r) { return stack->copyXmlEffectWithUndo(effects, u, r); })) {
+        return fail(outcome, QStringLiteral("preset"), QStringLiteral("Kdenlive could not add the %1 effects to clip %2").arg(preset).arg(cid));
+    }
+    outcome.created << cid;
+    return true;
+}
+
+bool zoom(const std::shared_ptr<TimelineItemModel> &timeline, const Op &op, Fun &undo, Fun &redo, OpOutcome &outcome)
+{
+    const int start = op.frame(QStringLiteral("start_f"));
+    const int end = op.frame(QStringLiteral("end_f"));
+    int cid = -1;
+    if (!cutPiece(timeline, op.track, start, end, undo, redo, outcome, cid)) {
+        return false;
     }
     const QSize frame = pCore->getCurrentFrameSize();
     const double fx = op.number(QStringLiteral("focus_x"));
@@ -600,7 +712,7 @@ OpFn find(const QString &type)
                                           {QStringLiteral("title_card"), titleCard}, {QStringLiteral("caption"), caption},
                                           {QStringLiteral("pov_placeholder"), addPov}, {QStringLiteral("pov_switch"), addPov},
                                           {QStringLiteral("add_subtitles"), addSubtitles}, {QStringLiteral("clear_subtitles"), clearSubtitles},
-                                          {QStringLiteral("zoom"), zoom}};
+                                          {QStringLiteral("zoom"), zoom}, {QStringLiteral("visual_preset"), visualPreset}};
     return ops.value(type, nullptr);
 }
 

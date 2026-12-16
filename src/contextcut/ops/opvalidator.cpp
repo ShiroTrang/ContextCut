@@ -8,6 +8,7 @@
 #include "bin/projectitemmodel.h"
 #include "bin/model/subtitlemodel.hpp"
 #include "core.h"
+#include "effects/effectsrepository.hpp"
 #include "effects/effectstack/model/effectstackmodel.hpp"
 #include "lib/audio/audioStreamInfo.h"
 #include "opregistry.h"
@@ -723,6 +724,74 @@ bool checkZoom(const std::shared_ptr<TimelineItemModel> &timeline, Op &op, OpIss
     return true;
 }
 
+/** MLT filters each visual_preset adds, in stack order (installed effect XML ids from data/effects). */
+QStringList presetFilters(const QString &preset)
+{
+    if (preset.startsWith(QLatin1String("freeze"))) {
+        return {QStringLiteral("freeze"), QStringLiteral("frei0r.tint0r")};
+    }
+    if (preset == QLatin1String("flash")) {
+        return {QStringLiteral("brightness")};
+    }
+    if (preset == QLatin1String("glitch")) {
+        return {QStringLiteral("frei0r.glitch0r")};
+    }
+    return {QStringLiteral("qtblend")};
+}
+
+bool checkVisualPreset(const std::shared_ptr<TimelineItemModel> &timeline, Op &op, OpIssue &error)
+{
+    if (!checkClip(timeline, op, error) || !checkNoMix(timeline, op, error)) {
+        return false;
+    }
+    const QString preset = op.string(QStringLiteral("preset"));
+    const int cid = op.frame(QStringLiteral("clip_id"));
+    const int start = op.frame(QStringLiteral("start_f"));
+    const int end = op.frame(QStringLiteral("end_f"));
+    op.track = timeline->getClipTrackId(cid);
+    if (timeline->isAudioTrack(op.track) || !zoomableClip(timeline, cid)) {
+        error = issue(op, QStringLiteral("clip_id"), QStringLiteral("clip %1 is not picture from a video or image file (titles, colours and audio are not supported)").arg(cid));
+        return false;
+    }
+    // The cut at start_f/end_f splits linked audio too: every clip of the group must be editable
+    for (int other : OpValidator::groupOf(timeline, cid)) {
+        const int tid = timeline->getClipTrackId(other);
+        if (tid >= 0 && !checkUnlocked(timeline, op, tid, QStringLiteral("clip_id"), error)) {
+            return false;
+        }
+    }
+    const int clipStart = timeline->getClipPosition(cid);
+    const int clipEnd = clipStart + timeline->getClipPlaytime(cid);
+    if (start < clipStart || end > clipEnd) {
+        error = issue(op, start < clipStart ? QStringLiteral("start_f") : QStringLiteral("end_f"),
+                      QStringLiteral("[start_f, end_f) must lie inside clip %1 [%2, %3)").arg(cid).arg(clipStart).arg(clipEnd));
+        return false;
+    }
+    if (preset == QLatin1String("shake") && end - start < 3) {
+        error = issue(op, QStringLiteral("end_f"), QStringLiteral("shake needs at least 3 frames (end_f - start_f = %1)").arg(end - start));
+        return false;
+    }
+    if (!qFuzzyCompare(timeline->getClipSpeed(cid), 1.0)) {
+        error = issue(op, QStringLiteral("clip_id"), QStringLiteral("clip %1 has a speed change; visual_preset supports normal speed clips only").arg(cid));
+        return false;
+    }
+    const auto stack = timeline->getClipEffectStackModel(cid);
+    for (const QString &id : presetFilters(preset)) {
+        if (!EffectsRepository::get()->exists(id)) {
+            error = issue(op, QStringLiteral("preset"), QStringLiteral("preset %1 is unavailable: effect %2 is not installed in this build").arg(preset, id));
+            return false;
+        }
+        if (stack && stack->hasFilter(id)) {
+            error = issue(op, QStringLiteral("preset"),
+                          id == QLatin1String("qtblend")
+                              ? QStringLiteral("clip %1 already has a Transform effect (zoom or shake): undo it or pick another range").arg(cid)
+                              : QStringLiteral("clip %1 already has the %2 effect (an earlier preset?): undo it or pick another range").arg(cid).arg(id));
+            return false;
+        }
+    }
+    return true;
+}
+
 /** Type and range of one param; @p value is present and not null. */
 bool checkParamValue(const ParamSpec &spec, const QJsonValue &value, QString &message)
 {
@@ -935,6 +1004,9 @@ bool checkState(const std::shared_ptr<TimelineItemModel> &timeline, Op &op, OpIs
     }
     if (op.type == QLatin1String("zoom")) {
         return checkZoom(timeline, op, error);
+    }
+    if (op.type == QLatin1String("visual_preset")) {
+        return checkVisualPreset(timeline, op, error);
     }
     error = issue(op, QStringLiteral("type"), QStringLiteral("no state check for %1").arg(op.type));
     return false;

@@ -1,5 +1,25 @@
 <RCC>
   <qresource prefix="/contextcut">
+    <file alias="model/circle.svg">icons/model/circle.svg</file>
+    <file alias="model/folder-open.svg">icons/model/folder-open.svg</file>
+    <file alias="model/monitor.svg">icons/model/monitor.svg</file>
+    <file alias="model/circle-dot.svg">icons/model/circle-dot.svg</file>
+    <file alias="model/pause.svg">icons/model/pause.svg</file>
+    <file alias="model/refresh-cw.svg">icons/model/refresh-cw.svg</file>
+    <file alias="model/chevron-down.svg">icons/model/chevron-down.svg</file>
+    <file alias="model/info.svg">icons/model/info.svg</file>
+    <file alias="model/loader.svg">icons/model/loader.svg</file>
+    <file alias="model/memory-stick.svg">icons/model/memory-stick.svg</file>
+    <file alias="model/download.svg">icons/model/download.svg</file>
+    <file alias="model/captions.svg">icons/model/captions.svg</file>
+    <file alias="model/circle-check.svg">icons/model/circle-check.svg</file>
+    <file alias="model/sliders-horizontal.svg">icons/model/sliders-horizontal.svg</file>
+    <file alias="model/cpu.svg">icons/model/cpu.svg</file>
+    <file alias="model/hard-drive.svg">icons/model/hard-drive.svg</file>
+    <file alias="model/x.svg">icons/model/x.svg</file>
+    <file alias="model/circle-x.svg">icons/model/circle-x.svg</file>
+    <file alias="model/triangle-alert.svg">icons/model/triangle-alert.svg</file>
+    <file alias="model/languages.svg">icons/model/languages.svg</file>
     <file alias="audio-lines.svg">icons/audio-lines.svg</file>
     <file alias="captions.svg">icons/captions.svg</file>
     <file alias="captions-1.svg">icons/captions-1.svg</file>

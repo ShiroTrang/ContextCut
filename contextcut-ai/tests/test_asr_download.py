@@ -66,7 +66,8 @@ def test_windows_snapshot_offline_uses_existing_hub_cache(monkeypatch, tmp_path)
     (repo_cache / "refs" / "main").write_text(revision, encoding="utf-8")
     snapshot = repo_cache / "snapshots" / revision
     snapshot.mkdir(parents=True)
-    (snapshot / "model.bin").touch()
+    for filename in asr.CT2_FILES:
+        (snapshot / filename).write_bytes(b"fixture")
 
     def repo_info(*args, **kwargs):
         pytest.fail("Offline model lookup tried to access the Hugging Face Hub")

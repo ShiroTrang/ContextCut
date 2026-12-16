@@ -89,9 +89,11 @@ def test_encoder_requires_real_frame(monkeypatch):
     assert service.can_encode("libx264")
 
 
-def test_model_progress_only_after_opt_in(monkeypatch):
+def test_model_progress_only_after_opt_in(monkeypatch, tmp_path):
     hub = pytest.importorskip("huggingface_hub")
-    from contextcut_ai.analysis.asr import MODELS
+    from contextcut_ai.analysis.asr import CT2_FILES, MODELS
+    for name in CT2_FILES:
+        (tmp_path / name).write_bytes(b"fixture")
     events = []
 
     def local_snapshot(repo, local_files_only=False, tqdm_class=None, max_workers=None):
@@ -99,13 +101,13 @@ def test_model_progress_only_after_opt_in(monkeypatch):
             assert tqdm_class is None
         else:
             assert list(tqdm_class(["config", "model"], disable=True)) == ["config", "model"]
-        return "mock-cache"
+        return str(tmp_path)
 
     monkeypatch.setattr(hub, "snapshot_download", local_snapshot)
     model = MODELS["large-v3"]
-    assert model.locate(False, events.append) == "mock-cache"
+    assert model.locate(False, events.append) == str(tmp_path)
     assert not events
-    assert model.locate(True, events.append) == "mock-cache"
+    assert model.locate(True, events.append) == str(tmp_path)
     assert "0/2" in events[0] and "2/2" in events[-2] and "nạp" in events[-1]
 
 

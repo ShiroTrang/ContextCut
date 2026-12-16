@@ -4,6 +4,7 @@
 */
 
 #include "workspace.h"
+#include "subtitledialog.h"
 #include "activitydock.h"
 #include "easymedia.h"
 #include "workspacebar.h"
@@ -342,6 +343,10 @@ private:
     void dispatch(const QString &key)
     {
         if (m_changing || pCore->closing || !pCore->guiReady()) {
+            return;
+        }
+        if (key == QLatin1String("audio_recognition")) {
+            showSubtitleDialog(m_window);
             return;
         }
         if (key == QLatin1String("easy") || key == QLatin1String("pro")) {
